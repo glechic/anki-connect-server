@@ -1,6 +1,12 @@
-FROM python:3.12-slim
+FROM python:3.12.16-slim-trixie
 
 WORKDIR /app
+
+# Apply Debian security updates and upgrade bundled pip (CVE-2026-8643)
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir --upgrade "pip>=26.1.2"
 
 # Install uv
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
