@@ -402,7 +402,7 @@ def run(transport: str = "stdio") -> None:
     try:
         if transport == "http":
             settings = get_config()
-            mcp.run(transport="http", host=settings.BIND, port=settings.PORT)
+            mcp.run(transport="http", host=settings.BIND, port=settings.MCP_PORT)
         else:
             mcp.run(transport="stdio")
     finally:

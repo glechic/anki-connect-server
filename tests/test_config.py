@@ -18,6 +18,7 @@ def test_config_defaults(monkeypatch):
 
     cfg = Config(COLLECTION_PATH="/test/path.anki2", _env_file=None)  # type: ignore[call-arg]
     assert cfg.PORT == 8765
+    assert cfg.MCP_PORT == 8766
     assert cfg.BIND == "127.0.0.1"
 
 
@@ -91,6 +92,7 @@ def test_config_loads_from_env(monkeypatch):
     """
     monkeypatch.setenv("ANKICONNECT_COLLECTION_PATH", "/env/path.anki2")
     monkeypatch.setenv("ANKICONNECT_PORT", "9000")
+    monkeypatch.setenv("ANKICONNECT_MCP_PORT", "8766")
     monkeypatch.setenv("ANKICONNECT_ANKIWEB_USER", "env@user.com")
     monkeypatch.setenv("ANKICONNECT_ANKIWEB_URL", "https://sync.example.com")
 
@@ -98,6 +100,7 @@ def test_config_loads_from_env(monkeypatch):
 
     cfg = Config(_env_file=None)  # type: ignore[call-arg]
     assert cfg.PORT == 9000
+    assert cfg.MCP_PORT == 8766
     assert cfg.COLLECTION_PATH == "/env/path.anki2"
     assert cfg.ANKIWEB_USER == "env@user.com"
     assert cfg.ANKIWEB_URL == "https://sync.example.com"

@@ -39,6 +39,24 @@ def patch_api_wrapper(api_wrapper):
 class TestMCPWrapper:
     """Test MCP wrapper functions using AnkiWrapper directly."""
 
+    def test_http_transport_uses_mcp_port(self, monkeypatch):
+        """HTTP MCP transport uses its dedicated port, not the API port."""
+        from types import SimpleNamespace
+
+        from anki_connect_server import mcp_server
+
+        calls = []
+        monkeypatch.setattr(mcp_server, "init_wrapper", lambda: None)
+        monkeypatch.setattr(mcp_server, "close_wrapper", lambda: None)
+        monkeypatch.setattr(
+            mcp_server, "get_config", lambda: SimpleNamespace(BIND="127.0.0.1", MCP_PORT=8766)
+        )
+        monkeypatch.setattr(mcp_server.mcp, "run", lambda **kwargs: calls.append(kwargs))
+
+        mcp_server.run(transport="http")
+
+        assert calls == [{"transport": "http", "host": "127.0.0.1", "port": 8766}]
+
     def test_get_deck_names(self):
         """Test get_deck_names MCP tool."""
         from anki_connect_server.mcp_server import get_deck_names

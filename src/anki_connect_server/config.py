@@ -26,6 +26,7 @@ class Config(BaseSettings):
     )
 
     PORT: int = 8765
+    MCP_PORT: int = 8766
     BIND: str = "127.0.0.1"
 
     COLLECTION_PATH: str = ""

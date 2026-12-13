@@ -115,15 +115,20 @@ curl http://localhost:8765/health
 
 ## MCP Server
 
-The image also includes MCP server support for AI assistants:
+The image also includes MCP server support for AI assistants. With the
+repository's Docker Compose file, run the REST API and MCP server together:
 
 ```bash
-docker run -d \
-  -v /path/to/collection.anki2:/data/collection.anki2 \
-  -e ANKICONNECT_COLLECTION_PATH=/data/collection.anki2 \
-  glechic/anki-connect-server \
-  uv run anki-connect-server mcp
+docker compose --profile api --profile mcp up -d
 ```
+
+The REST API is at `http://127.0.0.1:8765`; the MCP endpoint is
+`http://127.0.0.1:8766/mcp`.
+
+The services use separate persistent collections in `/mnt/anki/data`:
+`collection.anki2` for the REST API and `mcp_collection.anki2` for MCP.
+They start as independent collections; copy or import data separately if
+both need the same cards.
 
 ## Volumes
 

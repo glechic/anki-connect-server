@@ -1,0 +1,43 @@
+services:
+  anki-connect-server:
+    profiles: ["api"]
+    build:
+      context: .
+    container_name: anki-connect-server
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - /mnt/anki/data:/data
+    environment:
+      ANKICONNECT_BIND: 0.0.0.0
+      ANKICONNECT_PORT: 8765
+      ANKICONNECT_FAIL_ON_FULL_SYNC_CONFLICT: "true"
+      ANKICONNECT_COLLECTION_PATH: /data/collection.anki2
+      ANKICONNECT_ANKIWEB_USER: ${ANKICONNECT_ANKIWEB_USER:-}
+      ANKICONNECT_ANKIWEB_PASS: ${ANKICONNECT_ANKIWEB_PASS:-}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  anki-connect-mcp:
+    profiles: ["mcp"]
+    build:
+      context: .
+    container_name: anki-connect-mcp
+    command: ["uv", "run", "anki-connect-server", "mcp", "--transport", "http"]
+    ports:
+      - "127.0.0.1:8766:8766"
+    volumes:
+      - /mnt/anki/mcp/data/:/data
+    environment:
+      ANKICONNECT_BIND: 0.0.0.0
+      ANKICONNECT_PORT: 8765
+      ANKICONNECT_MCP_PORT: 8766
+      ANKICONNECT_COLLECTION_PATH: /data/collection.anki2
+      ANKICONNECT_FAIL_ON_FULL_SYNC_CONFLICT: "true"
+      ANKICONNECT_ANKIWEB_USER: ${ANKICONNECT_ANKIWEB_USER:-}
+      ANKICONNECT_ANKIWEB_PASS: ${ANKICONNECT_ANKIWEB_PASS:-}
+    restart: unless-stopped

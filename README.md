@@ -39,6 +39,7 @@ Set environment variables before running the server:
 |----------|----------|---------|-------------|
 | `ANKICONNECT_COLLECTION_PATH` | No | temp path | Path to your `.anki2` collection file |
 | `ANKICONNECT_PORT` | No | `8765` | Server port |
+| `ANKICONNECT_MCP_PORT` | No | `8766` | HTTP port for the MCP server |
 | `ANKICONNECT_BIND` | No | `127.0.0.1` | Bind address (use `0.0.0.0` for external access) |
 | `ANKICONNECT_ANKIWEB_USER` | No | - | AnkiWeb username (required for sync) |
 | `ANKICONNECT_ANKIWEB_PASS` | No | - | AnkiWeb password (required for sync) |
@@ -53,6 +54,7 @@ ANKICONNECT_COLLECTION_PATH=/path/to/collection.anki2
 
 # Optional: Server configuration
 ANKICONNECT_PORT=8765
+ANKICONNECT_MCP_PORT=8766
 ANKICONNECT_BIND=127.0.0.1
 
 # Optional: AnkiWeb sync credentials
@@ -369,6 +371,7 @@ uvx anki-connect-server mcp
 
 # http
 uvx anki-connect-server mcp --transport http
+# MCP HTTP endpoint: http://127.0.0.1:8766/mcp
 ```
 
 ### ⚠️ Concurrent MCP processes and the "already open" error
@@ -386,7 +389,7 @@ This is a **SQLite lock contention** error, not a media-sync issue — despite w
 1. **Use HTTP transport** (recommended for multi-client setups):
    ```bash
    uvx anki-connect-server mcp --transport http
-   # Server runs on http://127.0.0.1:8765/mcp
+   # Server runs on http://127.0.0.1:8766/mcp
    ```
    Configure your MCP client to connect to the HTTP endpoint instead of spawning a stdio process. Only one process holds the collection and serves all connections.
 
@@ -458,7 +461,9 @@ First start the HTTP server (e.g. as a systemd service or background process):
 uvx anki-connect-server mcp --transport http
 ```
 
-Then point your MCP client at `http://127.0.0.1:8765/mcp`.
+The MCP server uses `ANKICONNECT_MCP_PORT` (default `8766`), independently
+from the REST API's `ANKICONNECT_PORT` (default `8765`). Then point your MCP
+client at `http://127.0.0.1:8766/mcp`.
 
 ## 🐳 Docker
 
