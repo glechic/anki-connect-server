@@ -624,7 +624,8 @@ def test_concurrent_same_card_review():
         try:
             return answer_card(card_id, 4, 0, token)
         except ValueError as error:
-            assert "Stale review" in str(error)
+            if "Stale review" not in str(error):
+                raise
             return False
 
     with ThreadPoolExecutor(max_workers=2) as pool:
