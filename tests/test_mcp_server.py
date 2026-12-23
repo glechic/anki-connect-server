@@ -588,3 +588,65 @@ def test_mcp_queue_matches_native_order(api_wrapper):
     assert [card["cardId"] for card in cast(list[JsonObject], queue["cards"])] == [
         entry.card.id for entry in native.cards
     ]
+
+
+def test_review_wrong_token_correct_reps():
+    from anki_connect_server.mcp_server import (
+        add_note,
+        answer_card,
+        find_cards,
+        get_reviews_of_cards,
+    )
+
+    add_note("Default", "Basic", {"Front": "WrongToken", "Back": "A"})
+    card_id = find_cards("WrongToken")[0]
+    with pytest.raises(ValueError, match="Stale review token"):
+        answer_card(card_id, 4, 0, "wrong")
+    assert get_reviews_of_cards([card_id])[card_id] == []
+
+
+def test_concurrent_same_card_review():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from anki_connect_server.mcp_server import (
+        add_note,
+        answer_card,
+        find_cards,
+        get_cards_info,
+        get_reviews_of_cards,
+    )
+
+    add_note("Default", "Basic", {"Front": "ConcurrentReview", "Back": "A"})
+    card_id = find_cards("ConcurrentReview")[0]
+    token = cast(str, get_cards_info([card_id])[0]["review_token"])
+
+    def submit(_: int) -> bool:
+        try:
+            return answer_card(card_id, 4, 0, token)
+        except ValueError as error:
+            assert "Stale review" in str(error)
+            return False
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(submit, range(2))) == [False, True]
+    assert len(get_reviews_of_cards([card_id])[card_id]) == 1
+
+
+def test_mixed_concurrent_queue_and_note_writes():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from anki_connect_server.mcp_server import add_note, create_deck, get_next_card
+
+    deck_id = create_deck("MixedQueue")
+    add_note("MixedQueue", "Basic", {"Front": "StableCard", "Back": "A"})
+
+    def write(index: int) -> None:
+        assert add_note("Default", "Basic", {"Front": f"Mixed{index}", "Back": "A"})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for index in range(5):
+            pending = pool.submit(write, index)
+            card = pool.submit(get_next_card, deck_id).result()
+            pending.result()
+            assert card is not None
+            assert card["deckName"] == "MixedQueue"
