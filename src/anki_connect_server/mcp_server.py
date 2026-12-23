@@ -1,7 +1,7 @@
 import atexit
 import signal
 import sys
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from fastmcp import FastMCP
 
@@ -12,11 +12,12 @@ from anki_connect_server.tool_metadata import (
     ADDITIVE_WRITE,
     DESTRUCTIVE_IDEMPOTENT_WRITE,
     DESTRUCTIVE_OPEN_WORLD_WRITE,
+    DESTRUCTIVE_WRITE,
     IDEMPOTENT_WRITE,
     READ_ONLY,
     SERVER_INSTRUCTIONS,
 )
-from anki_connect_server.types import JsonObject, NoteInput
+from anki_connect_server.types import JsonObject, JsonValue, NoteInput
 
 _anki_wrapper: AnkiWrapper | None = None
 
@@ -392,6 +393,46 @@ def sync_media() -> MediaSyncResult:
 def get_sync_status() -> JsonObject:
     """Get sync status from AnkiWeb."""
     return get_anki_wrapper().sync_status()
+
+
+@mcp.tool(annotations=DESTRUCTIVE_WRITE)
+def answer_card(card_id: int, ease: Literal[1, 2, 3, 4]) -> bool:
+    """Record a native Anki review: 1=Again, 2=Hard, 3=Good, 4=Easy.
+
+    Only call after the learner answers. This changes scheduling and review
+    history. Do not retry blindly; sync separately to publish the review.
+    """
+    if ease not in (1, 2, 3, 4):
+        raise ValueError("ease must be between 1 and 4")
+    return get_anki_wrapper().answer_cards([{"cardId": card_id, "ease": ease}])[0]
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_reviews_of_cards(cards: list[int]) -> dict[int, list[JsonObject]]:
+    """Get native review history keyed by card ID."""
+    return get_anki_wrapper().get_reviews_of_cards(cards)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_deck_stats(decks: list[str]) -> dict[int, JsonObject]:
+    """Get native deck due counts for existing decks."""
+    wrapper = get_anki_wrapper()
+    existing = set(wrapper.deck_names())
+    if any(deck not in existing for deck in decks):
+        raise ValueError("Unknown deck name")
+    return wrapper.get_deck_stats(decks)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_num_cards_reviewed_today() -> int:
+    """Count reviews made during the current Anki review day."""
+    return get_anki_wrapper().get_num_cards_reviewed_today()
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_num_cards_reviewed_by_day() -> list[JsonValue]:
+    """Get collection review counts grouped by day."""
+    return get_anki_wrapper().get_num_cards_reviewed_by_day()
 
 
 mcp_app = mcp.http_app()
