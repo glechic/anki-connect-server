@@ -428,3 +428,41 @@ def test_mcp_deck_stats_unknown_deck():
     with pytest.raises(ValueError, match="Unknown deck"):
         get_deck_stats(["MissingDeck"])
     assert get_deck_names() == before
+
+
+def test_native_mcp_queue():
+    from anki_connect_server.mcp_server import (
+        add_note,
+        answer_card,
+        create_deck,
+        find_cards,
+        get_next_card,
+        get_next_intervals,
+        get_review_queue,
+        get_reviews_of_cards,
+    )
+
+    deck_id = create_deck("ReviewQueue")
+    add_note("ReviewQueue", "Basic", {"Front": "QueueTest", "Back": "Answer"})
+    add_note("Default", "Basic", {"Front": "OtherDeck", "Back": "Answer"})
+    card_id = find_cards("QueueTest")[0]
+    queue = get_review_queue(deck_id)
+    assert queue["new_count"] == 1
+    card = get_next_card(deck_id)
+    assert card is not None
+    assert card["cardId"] == card_id
+    intervals = get_next_intervals(card_id)
+    assert set(intervals) == {"again", "hard", "good", "easy"}
+    assert all(intervals.values())
+    assert get_reviews_of_cards([card_id])[card_id] == []
+    assert answer_card(card_id, 4)
+    assert get_next_card(deck_id) is None
+
+
+def test_native_mcp_queue_validation():
+    from anki_connect_server.mcp_server import get_review_queue
+
+    with pytest.raises(ValueError, match="Unknown deck"):
+        get_review_queue(-1)
+    with pytest.raises(ValueError, match="limit"):
+        get_review_queue(1, 0)
