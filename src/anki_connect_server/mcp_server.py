@@ -1,4 +1,6 @@
 import atexit
+import hashlib
+import json
 import signal
 import sys
 import threading
@@ -197,7 +199,12 @@ def find_cards(query: str) -> list[int]:
 @mcp.tool(annotations=READ_ONLY)
 def get_cards_info(cards: list[int]) -> list[JsonObject]:
     """Get detailed information about specific cards."""
-    return get_anki_wrapper().cards_info(cards)
+    with _review_lock:
+        wrapper = get_anki_wrapper()
+        result = wrapper.cards_info(cards)
+        for card in result:
+            card["review_token"] = _review_token(wrapper, card, int(cast(int, card["cardId"])))
+        return result
 
 
 @mcp.tool(annotations=DESTRUCTIVE_IDEMPOTENT_WRITE)
@@ -406,11 +413,20 @@ def get_sync_status() -> JsonObject:
     return get_anki_wrapper().sync_status()
 
 
+def _review_token(wrapper: AnkiWrapper, card: JsonObject, card_id: int) -> str:
+    history = wrapper.get_reviews_of_cards([card_id])[card_id]
+    latest = max((int(cast(int, row["id"])) for row in history), default=0)
+    state = [card_id, latest, card.get("reps"), card.get("due"), card.get("queue")]
+    return hashlib.sha256(json.dumps(state).encode()).hexdigest()
+
+
 @mcp.tool(annotations=DESTRUCTIVE_WRITE)
-def answer_card(card_id: int, ease: Literal[1, 2, 3, 4], expected_reps: int) -> bool:
+def answer_card(
+    card_id: int, ease: Literal[1, 2, 3, 4], expected_reps: int, review_token: str
+) -> bool:
     """Record a native Anki review: 1=Again, 2=Hard, 3=Good, 4=Easy.
 
-    Pass the reps value from the card as expected_reps. Stale reviews are rejected.
+    Pass the original reps and review_token from the card. Stale reviews are rejected.
     Only call after the learner answers. This changes scheduling and review
     history. Do not retry blindly; sync separately to publish the review.
     """
@@ -421,6 +437,8 @@ def answer_card(card_id: int, ease: Literal[1, 2, 3, 4], expected_reps: int) -> 
         cards = wrapper.cards_info([card_id])
         if not cards or cards[0].get("reps") != expected_reps:
             raise ValueError("Stale review state; refresh card before answering")
+        if _review_token(wrapper, cards[0], card_id) != review_token:
+            raise ValueError("Stale review token; refresh card before answering")
         return wrapper.answer_cards([{"cardId": card_id, "ease": ease}])[0]
 
 
@@ -477,7 +495,7 @@ def get_review_queue(deck_id: int, limit: int = 1) -> JsonObject:
         return cast(
             JsonObject,
             {
-                "cards": wrapper.cards_info([entry.card.id for entry in queue.cards]),
+                "cards": get_cards_info([entry.card.id for entry in queue.cards]),
                 "new_count": queue.new_count,
                 "learning_count": queue.learning_count,
                 "review_count": queue.review_count,
