@@ -435,6 +435,54 @@ def get_num_cards_reviewed_by_day() -> list[JsonValue]:
     return get_anki_wrapper().get_num_cards_reviewed_by_day()
 
 
+@mcp.tool(annotations=IDEMPOTENT_WRITE)
+def get_review_queue(deck_id: int, limit: int = 1) -> JsonObject:
+    """Select an existing deck and fetch its native scheduler queue.
+
+    Respects Anki daily limits and ordering. Changes the active deck for
+    the shared collection. Fetch again after each answer.
+    """
+    if not 1 <= limit <= 100:
+        raise ValueError("limit must be between 1 and 100")
+    wrapper = get_anki_wrapper()
+    if deck_id not in wrapper.deck_names_and_ids().values():
+        raise ValueError("Unknown deck ID")
+    from anki.decks import DeckId
+
+    wrapper.col.decks.select(DeckId(deck_id))
+    queue = wrapper.col.sched.get_queued_cards(fetch_limit=limit)
+    return {
+        "cards": wrapper.cards_info([entry.card.id for entry in queue.cards]),
+        "new_count": queue.new_count,
+        "learning_count": queue.learning_count,
+        "review_count": queue.review_count,
+    }
+
+
+@mcp.tool(annotations=IDEMPOTENT_WRITE)
+def get_next_card(deck_id: int) -> JsonObject | None:
+    """Select a deck and return its next native scheduled card, if any."""
+    result = get_review_queue(deck_id, 1)
+    cards = cast(list[JsonObject], result["cards"])
+    return cards[0] if cards else None
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_next_intervals(card_id: int) -> dict[str, str]:
+    """Get native interval labels for each answer rating."""
+    from anki.cards import CardId
+
+    wrapper = get_anki_wrapper()
+    card = wrapper.col.get_card(CardId(card_id))
+    scheduler = wrapper.col.sched
+    return {
+        "again": scheduler.nextIvlStr(card, 1),
+        "hard": scheduler.nextIvlStr(card, 2),
+        "good": scheduler.nextIvlStr(card, 3),
+        "easy": scheduler.nextIvlStr(card, 4),
+    }
+
+
 mcp_app = mcp.http_app()
 
 
