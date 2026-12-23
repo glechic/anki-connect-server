@@ -450,13 +450,21 @@ def get_review_queue(deck_id: int, limit: int = 1) -> JsonObject:
     from anki.decks import DeckId
 
     wrapper.col.decks.select(DeckId(deck_id))
-    queue = wrapper.col.sched.get_queued_cards(fetch_limit=limit)
-    return {
-        "cards": wrapper.cards_info([entry.card.id for entry in queue.cards]),
-        "new_count": queue.new_count,
-        "learning_count": queue.learning_count,
-        "review_count": queue.review_count,
-    }
+    from anki.scheduler.v3 import Scheduler
+
+    scheduler = wrapper.col.sched
+    if not isinstance(scheduler, Scheduler):
+        raise RuntimeError("Native scheduler unavailable")
+    queue = scheduler.get_queued_cards(fetch_limit=limit)
+    return cast(
+        JsonObject,
+        {
+            "cards": wrapper.cards_info([entry.card.id for entry in queue.cards]),
+            "new_count": queue.new_count,
+            "learning_count": queue.learning_count,
+            "review_count": queue.review_count,
+        },
+    )
 
 
 @mcp.tool(annotations=IDEMPOTENT_WRITE)
@@ -474,7 +482,11 @@ def get_next_intervals(card_id: int) -> dict[str, str]:
 
     wrapper = get_anki_wrapper()
     card = wrapper.col.get_card(CardId(card_id))
+    from anki.scheduler.v3 import Scheduler
+
     scheduler = wrapper.col.sched
+    if not isinstance(scheduler, Scheduler):
+        raise RuntimeError("Native scheduler unavailable")
     return {
         "again": scheduler.nextIvlStr(card, 1),
         "hard": scheduler.nextIvlStr(card, 2),
