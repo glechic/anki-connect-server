@@ -414,6 +414,12 @@ This is a **SQLite lock contention** error, not a media-sync issue — despite w
 - `suspend_cards` / `unsuspend_cards` - Manage card suspension
 - `are_suspended` / `are_due` - Check card status
 - `get_card_intervals` - Get card intervals
+- `answer_card` - Record a native review (1=Again, 2=Hard, 3=Good, 4=Easy)
+- `get_reviews_of_cards` - Get native review history per card
+- `get_deck_stats` - Get due counts for existing decks
+- `get_num_cards_reviewed_today` / `get_num_cards_reviewed_by_day` - Review counts
+
+For conversational review, use `find_cards` with a deck and `is:due` search, inspect cards with `get_cards_info`, then call `answer_card` after the learner responds. This search does not reproduce the scheduler's queue ordering or daily limits. Reviews use the native scheduler; call `sync` to publish changes to AnkiWeb. Do not blindly retry a review write.
 - `get_all_tags` - Get all tags
 - `add_tags` / `remove_tags` - Manage tags
 - `get_media_dir_path` - Get media directory
