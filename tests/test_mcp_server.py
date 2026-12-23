@@ -466,3 +466,24 @@ def test_native_mcp_queue_validation():
         get_review_queue(-1)
     with pytest.raises(ValueError, match="limit"):
         get_review_queue(1, 0)
+
+
+def test_native_mcp_review_persists_after_reopen(api_wrapper):
+    from anki_connect_server.mcp_server import (
+        add_note,
+        answer_card,
+        find_cards,
+        get_cards_info,
+        get_reviews_of_cards,
+    )
+
+    add_note("Default", "Basic", {"Front": "PersistReview", "Back": "Answer"})
+    card_id = find_cards("PersistReview")[0]
+    assert answer_card(card_id, 4)
+    history = get_reviews_of_cards([card_id])[card_id]
+    card = get_cards_info([card_id])[0]
+    api_wrapper._reopen_collection()  # pyright: ignore[reportPrivateUsage]
+    assert get_reviews_of_cards([card_id])[card_id] == history
+    reopened = get_cards_info([card_id])[0]
+    assert reopened["interval"] == card["interval"]
+    assert reopened["reps"] == card["reps"]
