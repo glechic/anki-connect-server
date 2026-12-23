@@ -419,7 +419,10 @@ This is a **SQLite lock contention** error, not a media-sync issue — despite w
 - `get_deck_stats` - Get due counts for existing decks
 - `get_num_cards_reviewed_today` / `get_num_cards_reviewed_by_day` - Review counts
 
-For conversational review, use `find_cards` with a deck and `is:due` search, inspect cards with `get_cards_info`, then call `answer_card` after the learner responds. This search does not reproduce the scheduler's queue ordering or daily limits. Reviews use the native scheduler; call `sync` to publish changes to AnkiWeb. Do not blindly retry a review write.
+- `get_next_card` / `get_review_queue` - Select an existing deck and fetch its native scheduler queue
+- `get_next_intervals` - Preview native answer interval labels
+
+For scheduled conversational review, fetch the next card using `get_next_card`, present its question, then call `answer_card` after the learner responds. Fetch again after each answer. Queue tools change the shared collection's active deck; concurrent clients should coordinate deck selection. For free practice, `find_cards` can select arbitrary candidates outside the native queue. Reviews use the native scheduler; call `sync` to publish changes to AnkiWeb. Do not blindly retry a review write.
 - `get_all_tags` - Get all tags
 - `add_tags` / `remove_tags` - Manage tags
 - `get_media_dir_path` - Get media directory
