@@ -83,8 +83,9 @@ def create_deck(deck: str) -> int:
 @mcp.tool(annotations=DESTRUCTIVE_IDEMPOTENT_WRITE)
 def delete_decks(decks: list[str], cards_too: bool = False) -> bool:
     """Delete one or more decks. Set cardsToo to True to also delete cards."""
-    get_anki_wrapper().delete_decks(decks, cards_too)
-    return True
+    with _review_lock:
+        get_anki_wrapper().delete_decks(decks, cards_too)
+        return True
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -182,8 +183,9 @@ def get_notes_info(notes: list[int]) -> list[JsonObject]:
 @mcp.tool(annotations=DESTRUCTIVE_IDEMPOTENT_WRITE)
 def delete_notes(notes: list[int]) -> bool:
     """Delete notes by their IDs."""
-    get_anki_wrapper().delete_notes(notes)
-    return True
+    with _review_lock:
+        get_anki_wrapper().delete_notes(notes)
+        return True
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -203,8 +205,9 @@ def update_note_fields(note_id: int, fields: dict[str, str]) -> bool:
     """Update fields of an existing note (get the note ID via find_notes /
     get_notes_info). Only the given fields are changed; text and HTML are
     stored verbatim. Edits affect all sibling cards of the note."""
-    get_anki_wrapper().update_note_fields(cast(JsonObject, {"id": note_id, "fields": fields}))
-    return True
+    with _review_lock:
+        get_anki_wrapper().update_note_fields(cast(JsonObject, {"id": note_id, "fields": fields}))
+        return True
 
 
 @mcp.tool(annotations=DESTRUCTIVE_IDEMPOTENT_WRITE)
@@ -216,22 +219,25 @@ def update_note(
     fields are patched onto the note; tags replace the existing set. Pass
     at least one of the two. Get the note ID via find_notes / get_notes_info.
     """
-    get_anki_wrapper().update_note(
-        cast(JsonObject, {"id": note_id, "fields": fields or {}, "tags": tags or []})
-    )
-    return True
+    with _review_lock:
+        get_anki_wrapper().update_note(
+            cast(JsonObject, {"id": note_id, "fields": fields or {}, "tags": tags or []})
+        )
+        return True
 
 
 @mcp.tool(annotations=DESTRUCTIVE_IDEMPOTENT_WRITE)
 def suspend_cards(cards: list[int]) -> bool:
     """Suspend one or more cards."""
-    return get_anki_wrapper().suspend(cards)
+    with _review_lock:
+        return get_anki_wrapper().suspend(cards)
 
 
 @mcp.tool(annotations=IDEMPOTENT_WRITE)
 def unsuspend_cards(cards: list[int]) -> bool:
     """Unsuspend one or more cards."""
-    return get_anki_wrapper().unsuspend(cards)
+    with _review_lock:
+        return get_anki_wrapper().unsuspend(cards)
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -281,8 +287,9 @@ def get_media_dir_path() -> str:
 @mcp.tool(annotations=DESTRUCTIVE_IDEMPOTENT_WRITE)
 def change_deck(cards: list[int], deck: str) -> bool:
     """Move cards to a different deck."""
-    get_anki_wrapper().change_deck(cards, deck)
-    return True
+    with _review_lock:
+        get_anki_wrapper().change_deck(cards, deck)
+        return True
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -358,7 +365,8 @@ def delete_media_file(filename: str) -> bool:
 @mcp.tool(annotations=DESTRUCTIVE_OPEN_WORLD_WRITE)
 def import_package(path: str) -> JsonObject:
     """Import an .apkg file."""
-    return get_anki_wrapper().import_package(path)
+    with _review_lock:
+        return get_anki_wrapper().import_package(path)
 
 
 @mcp.tool(annotations=DESTRUCTIVE_OPEN_WORLD_WRITE)
@@ -382,7 +390,8 @@ def sync() -> SyncResult:
     construction never has remote data to lose) — this seeds a fresh
     sync account with the local collection.
     """
-    return get_anki_wrapper().sync_to_ankiweb()
+    with _review_lock:
+        return get_anki_wrapper().sync_to_ankiweb()
 
 
 @mcp.tool(annotations=DESTRUCTIVE_OPEN_WORLD_WRITE)
@@ -489,19 +498,20 @@ def get_next_intervals(card_id: int) -> dict[str, str]:
     """Get native interval labels for each answer rating."""
     from anki.cards import CardId
 
-    wrapper = get_anki_wrapper()
-    card = wrapper.col.get_card(CardId(card_id))
-    from anki.scheduler.v3 import Scheduler  # pyright: ignore[reportMissingTypeStubs]
+    with _review_lock:
+        wrapper = get_anki_wrapper()
+        card = wrapper.col.get_card(CardId(card_id))
+        from anki.scheduler.v3 import Scheduler  # pyright: ignore[reportMissingTypeStubs]
 
-    scheduler = wrapper.col.sched
-    if not isinstance(scheduler, Scheduler):
-        raise RuntimeError("Native scheduler unavailable")
-    return {
-        "again": scheduler.nextIvlStr(card, 1),
-        "hard": scheduler.nextIvlStr(card, 2),
-        "good": scheduler.nextIvlStr(card, 3),
-        "easy": scheduler.nextIvlStr(card, 4),
-    }
+        scheduler = wrapper.col.sched
+        if not isinstance(scheduler, Scheduler):
+            raise RuntimeError("Native scheduler unavailable")
+        return {
+            "again": scheduler.nextIvlStr(card, 1),
+            "hard": scheduler.nextIvlStr(card, 2),
+            "good": scheduler.nextIvlStr(card, 3),
+            "easy": scheduler.nextIvlStr(card, 4),
+        }
 
 
 mcp_app = mcp.http_app()
