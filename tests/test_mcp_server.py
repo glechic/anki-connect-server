@@ -410,7 +410,7 @@ def test_native_mcp_review(ease):
     card_id = find_cards("Review")[0]
     before = get_cards_info([card_id])[0]
     assert get_reviews_of_cards([card_id])[card_id] == []
-    assert answer_card(card_id, ease) is True
+    assert answer_card(card_id, ease, 0) is True
     after = get_cards_info([card_id])[0]
     assert after["reps"] != before["reps"]
     history = get_reviews_of_cards([card_id])[card_id]
@@ -455,7 +455,7 @@ def test_native_mcp_queue():
     assert set(intervals) == {"again", "hard", "good", "easy"}
     assert all(intervals.values())
     assert get_reviews_of_cards([card_id])[card_id] == []
-    assert answer_card(card_id, 4)
+    assert answer_card(card_id, 4, 0)
     assert get_next_card(deck_id) is None
 
 
@@ -479,7 +479,7 @@ def test_native_mcp_review_persists_after_reopen(api_wrapper):
 
     add_note("Default", "Basic", {"Front": "PersistReview", "Back": "Answer"})
     card_id = find_cards("PersistReview")[0]
-    assert answer_card(card_id, 4)
+    assert answer_card(card_id, 4, 0)
     history = get_reviews_of_cards([card_id])[card_id]
     card = get_cards_info([card_id])[0]
     api_wrapper._reopen_collection()  # pyright: ignore[reportPrivateUsage]
@@ -487,3 +487,19 @@ def test_native_mcp_review_persists_after_reopen(api_wrapper):
     reopened = get_cards_info([card_id])[0]
     assert reopened["interval"] == card["interval"]
     assert reopened["reps"] == card["reps"]
+
+
+def test_duplicate_mcp_review_rejected():
+    from anki_connect_server.mcp_server import (
+        add_note,
+        answer_card,
+        find_cards,
+        get_reviews_of_cards,
+    )
+
+    add_note("Default", "Basic", {"Front": "DuplicateReview", "Back": "Answer"})
+    card_id = find_cards("DuplicateReview")[0]
+    assert answer_card(card_id, 4, 0)
+    with pytest.raises(ValueError, match="Stale review"):
+        answer_card(card_id, 4, 0)
+    assert len(get_reviews_of_cards([card_id])[card_id]) == 1
