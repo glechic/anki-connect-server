@@ -450,7 +450,7 @@ def get_review_queue(deck_id: int, limit: int = 1) -> JsonObject:
     from anki.decks import DeckId
 
     wrapper.col.decks.select(DeckId(deck_id))
-    from anki.scheduler.v3 import Scheduler
+    from anki.scheduler.v3 import Scheduler  # pyright: ignore[reportMissingTypeStubs]
 
     scheduler = wrapper.col.sched
     if not isinstance(scheduler, Scheduler):
@@ -482,7 +482,7 @@ def get_next_intervals(card_id: int) -> dict[str, str]:
 
     wrapper = get_anki_wrapper()
     card = wrapper.col.get_card(CardId(card_id))
-    from anki.scheduler.v3 import Scheduler
+    from anki.scheduler.v3 import Scheduler  # pyright: ignore[reportMissingTypeStubs]
 
     scheduler = wrapper.col.sched
     if not isinstance(scheduler, Scheduler):
