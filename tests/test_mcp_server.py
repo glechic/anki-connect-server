@@ -392,3 +392,39 @@ class TestMCPWrapper:
 
         result = retrieve_media_file("nonexistent_mcp.txt")
         assert result is None
+
+
+@pytest.mark.parametrize("ease", [1, 2, 3, 4])
+def test_native_mcp_review(ease):
+    from anki_connect_server.mcp_server import (
+        add_note,
+        answer_card,
+        find_cards,
+        get_cards_info,
+        get_num_cards_reviewed_by_day,
+        get_num_cards_reviewed_today,
+        get_reviews_of_cards,
+    )
+
+    add_note("Default", "Basic", {"Front": "Review", "Back": "Answer"})
+    card_id = find_cards("Review")[0]
+    before = get_cards_info([card_id])[0]
+    assert get_reviews_of_cards([card_id])[card_id] == []
+    assert answer_card(card_id, ease) is True
+    after = get_cards_info([card_id])[0]
+    assert after["reps"] != before["reps"]
+    history = get_reviews_of_cards([card_id])[card_id]
+    assert len(history) == 1
+    assert history[0]["ease"] == ease
+    assert get_num_cards_reviewed_today() == 1
+    assert get_num_cards_reviewed_by_day()
+
+
+def test_mcp_deck_stats_unknown_deck():
+    from anki_connect_server.mcp_server import get_deck_names, get_deck_stats
+
+    assert get_deck_stats(["Default"])
+    before = get_deck_names()
+    with pytest.raises(ValueError, match="Unknown deck"):
+        get_deck_stats(["MissingDeck"])
+    assert get_deck_names() == before
