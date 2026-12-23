@@ -414,6 +414,15 @@ This is a **SQLite lock contention** error, not a media-sync issue — despite w
 - `suspend_cards` / `unsuspend_cards` - Manage card suspension
 - `are_suspended` / `are_due` - Check card status
 - `get_card_intervals` - Get card intervals
+- `answer_card` - Record a native review (1=Again, 2=Hard, 3=Good, 4=Easy)
+- `get_reviews_of_cards` - Get native review history per card
+- `get_deck_stats` - Get due counts for existing decks
+- `get_num_cards_reviewed_today` / `get_num_cards_reviewed_by_day` - Review counts
+
+- `get_next_card` / `get_review_queue` - Select an existing deck and fetch its native scheduler queue
+- `get_next_intervals` - Preview native answer interval labels
+
+For scheduled conversational review, fetch the next card using `get_next_card`, present its question, then call `answer_card` with the card's original `reps` as `expected_reps` and original `review_token` after the learner responds. A stale repetition count or token is rejected. Never refresh the token or repetition count to retry an ambiguous write; inspect native review history first. Fetch again after each answer. Queue tools change the shared collection's active deck; all MCP tool calls are serialized within the MCP process; external clients or processes require separate coordination. For free practice, `find_cards` can select arbitrary candidates outside the native queue. Reviews use the native scheduler; call `sync` to publish changes to AnkiWeb. Do not blindly retry a review write.
 - `get_all_tags` - Get all tags
 - `add_tags` / `remove_tags` - Manage tags
 - `get_media_dir_path` - Get media directory

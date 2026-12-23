@@ -392,3 +392,262 @@ class TestMCPWrapper:
 
         result = retrieve_media_file("nonexistent_mcp.txt")
         assert result is None
+
+
+@pytest.mark.parametrize("ease", [1, 2, 3, 4])
+def test_native_mcp_review(ease):
+    from anki_connect_server.mcp_server import (
+        add_note,
+        answer_card,
+        find_cards,
+        get_cards_info,
+        get_num_cards_reviewed_by_day,
+        get_num_cards_reviewed_today,
+        get_reviews_of_cards,
+    )
+
+    add_note("Default", "Basic", {"Front": "Review", "Back": "Answer"})
+    card_id = find_cards("Review")[0]
+    from anki_connect_server.mcp_server import get_cards_info as card_info
+
+    token = cast(str, card_info([card_id])[0]["review_token"])
+    before = get_cards_info([card_id])[0]
+    assert get_reviews_of_cards([card_id])[card_id] == []
+    assert answer_card(card_id, ease, 0, token) is True
+    after = get_cards_info([card_id])[0]
+    assert after["reps"] != before["reps"]
+    history = get_reviews_of_cards([card_id])[card_id]
+    assert len(history) == 1
+    assert history[0]["ease"] == ease
+    assert get_num_cards_reviewed_today() == 1
+    assert get_num_cards_reviewed_by_day()
+
+
+def test_mcp_deck_stats_unknown_deck():
+    from anki_connect_server.mcp_server import get_deck_names, get_deck_stats
+
+    assert get_deck_stats(["Default"])
+    before = get_deck_names()
+    with pytest.raises(ValueError, match="Unknown deck"):
+        get_deck_stats(["MissingDeck"])
+    assert get_deck_names() == before
+
+
+def test_native_mcp_queue():
+    from anki_connect_server.mcp_server import (
+        add_note,
+        answer_card,
+        create_deck,
+        find_cards,
+        get_next_card,
+        get_next_intervals,
+        get_review_queue,
+        get_reviews_of_cards,
+    )
+
+    deck_id = create_deck("ReviewQueue")
+    add_note("ReviewQueue", "Basic", {"Front": "QueueTest", "Back": "Answer"})
+    add_note("Default", "Basic", {"Front": "OtherDeck", "Back": "Answer"})
+    card_id = find_cards("QueueTest")[0]
+    from anki_connect_server.mcp_server import get_cards_info as card_info
+
+    token = cast(str, card_info([card_id])[0]["review_token"])
+    queue = get_review_queue(deck_id)
+    assert queue["new_count"] == 1
+    card = get_next_card(deck_id)
+    assert card is not None
+    assert card["cardId"] == card_id
+    intervals = get_next_intervals(card_id)
+    assert set(intervals) == {"again", "hard", "good", "easy"}
+    assert all(intervals.values())
+    assert get_reviews_of_cards([card_id])[card_id] == []
+    assert answer_card(card_id, 4, 0, token)
+    assert get_next_card(deck_id) is None
+
+
+def test_native_mcp_queue_validation():
+    from anki_connect_server.mcp_server import get_review_queue
+
+    with pytest.raises(ValueError, match="Unknown deck"):
+        get_review_queue(-1)
+    with pytest.raises(ValueError, match="limit"):
+        get_review_queue(1, 0)
+
+
+def test_native_mcp_review_persists_after_reopen(api_wrapper):
+    from anki_connect_server.mcp_server import (
+        add_note,
+        answer_card,
+        find_cards,
+        get_cards_info,
+        get_reviews_of_cards,
+    )
+
+    add_note("Default", "Basic", {"Front": "PersistReview", "Back": "Answer"})
+    card_id = find_cards("PersistReview")[0]
+    from anki_connect_server.mcp_server import get_cards_info as card_info
+
+    token = cast(str, card_info([card_id])[0]["review_token"])
+    assert answer_card(card_id, 4, 0, token)
+    history = get_reviews_of_cards([card_id])[card_id]
+    card = get_cards_info([card_id])[0]
+    api_wrapper._reopen_collection()  # pyright: ignore[reportPrivateUsage]
+    assert get_reviews_of_cards([card_id])[card_id] == history
+    reopened = get_cards_info([card_id])[0]
+    assert reopened["interval"] == card["interval"]
+    assert reopened["reps"] == card["reps"]
+
+
+def test_duplicate_mcp_review_rejected():
+    from anki_connect_server.mcp_server import (
+        add_note,
+        answer_card,
+        find_cards,
+        get_reviews_of_cards,
+    )
+
+    add_note("Default", "Basic", {"Front": "DuplicateReview", "Back": "Answer"})
+    card_id = find_cards("DuplicateReview")[0]
+    from anki_connect_server.mcp_server import get_cards_info as card_info
+
+    token = cast(str, card_info([card_id])[0]["review_token"])
+    assert answer_card(card_id, 4, 0, token)
+    with pytest.raises(ValueError, match="Stale review"):
+        answer_card(card_id, 4, 0, token)
+    assert len(get_reviews_of_cards([card_id])[card_id]) == 1
+
+
+def test_concurrent_mcp_deck_selection():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from anki_connect_server.mcp_server import (
+        add_note,
+        create_deck,
+        find_cards,
+        get_next_card,
+    )
+
+    decks = [create_deck("ConcurrentA"), create_deck("ConcurrentB")]
+    add_note("ConcurrentA", "Basic", {"Front": "ConcurrentAlpha", "Back": "A"})
+    add_note("ConcurrentB", "Basic", {"Front": "ConcurrentBeta", "Back": "B"})
+    expected = [find_cards("ConcurrentAlpha")[0], find_cards("ConcurrentBeta")[0]]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(get_next_card, decks * 5))
+    for index, card in enumerate(results):
+        assert card is not None
+        assert card["cardId"] == expected[index % 2]
+
+
+def test_mcp_queue_daily_new_limit(api_wrapper):
+    from anki_connect_server.mcp_server import add_note, create_deck, get_review_queue
+
+    deck_id = create_deck("LimitedQueue")
+    config = api_wrapper.col.decks.get_config(1)
+    config["new"]["perDay"] = 1
+    api_wrapper.col.decks.update_config(config)
+    for index in range(3):
+        add_note("LimitedQueue", "Basic", {"Front": f"Limit{index}", "Back": "A"})
+    queue = get_review_queue(deck_id, 10)
+    assert queue["new_count"] == 1
+    assert len(cast(list[JsonObject], queue["cards"])) == 1
+
+
+def test_mcp_review_with_fsrs_enabled(api_wrapper):
+    from anki_connect_server.mcp_server import (
+        add_note,
+        answer_card,
+        find_cards,
+        get_next_intervals,
+        get_reviews_of_cards,
+    )
+
+    api_wrapper.col.set_config("fsrs", True)
+    assert api_wrapper.col.get_config("fsrs") is True
+    add_note("Default", "Basic", {"Front": "FSRSReview", "Back": "Answer"})
+    card_id = find_cards("FSRSReview")[0]
+    from anki_connect_server.mcp_server import get_cards_info as card_info
+
+    token = cast(str, card_info([card_id])[0]["review_token"])
+    assert get_next_intervals(card_id)["easy"]
+    assert answer_card(card_id, 4, 0, token)
+    assert get_reviews_of_cards([card_id])[card_id][0]["ease"] == 4
+
+
+def test_mcp_queue_matches_native_order(api_wrapper):
+    from anki.scheduler.v3 import Scheduler  # pyright: ignore[reportMissingTypeStubs]
+
+    from anki_connect_server.mcp_server import add_note, create_deck, get_review_queue
+
+    deck_id = create_deck("OrderedQueue")
+    for index in range(3):
+        add_note("OrderedQueue", "Basic", {"Front": f"Order{index}", "Back": "A"})
+    queue = get_review_queue(deck_id, 3)
+    scheduler = api_wrapper.col.sched
+    assert isinstance(scheduler, Scheduler)
+    native = scheduler.get_queued_cards(fetch_limit=3)
+    assert [card["cardId"] for card in cast(list[JsonObject], queue["cards"])] == [
+        entry.card.id for entry in native.cards
+    ]
+
+
+def test_review_wrong_token_correct_reps():
+    from anki_connect_server.mcp_server import (
+        add_note,
+        answer_card,
+        find_cards,
+        get_reviews_of_cards,
+    )
+
+    add_note("Default", "Basic", {"Front": "WrongToken", "Back": "A"})
+    card_id = find_cards("WrongToken")[0]
+    with pytest.raises(ValueError, match="Stale review token"):
+        answer_card(card_id, 4, 0, "wrong")
+    assert get_reviews_of_cards([card_id])[card_id] == []
+
+
+def test_concurrent_same_card_review():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from anki_connect_server.mcp_server import (
+        add_note,
+        answer_card,
+        find_cards,
+        get_cards_info,
+        get_reviews_of_cards,
+    )
+
+    add_note("Default", "Basic", {"Front": "ConcurrentReview", "Back": "A"})
+    card_id = find_cards("ConcurrentReview")[0]
+    token = cast(str, get_cards_info([card_id])[0]["review_token"])
+
+    def submit(_: int) -> bool:
+        try:
+            return answer_card(card_id, 4, 0, token)
+        except ValueError as error:
+            if "Stale review" not in str(error):
+                raise
+            return False
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(submit, range(2))) == [False, True]
+    assert len(get_reviews_of_cards([card_id])[card_id]) == 1
+
+
+def test_mixed_concurrent_queue_and_note_writes():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from anki_connect_server.mcp_server import add_note, create_deck, get_next_card
+
+    deck_id = create_deck("MixedQueue")
+    add_note("MixedQueue", "Basic", {"Front": "StableCard", "Back": "A"})
+
+    def write(index: int) -> None:
+        assert add_note("Default", "Basic", {"Front": f"Mixed{index}", "Back": "A"})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for index in range(5):
+            pending = pool.submit(write, index)
+            card = pool.submit(get_next_card, deck_id).result()
+            pending.result()
+            assert card is not None
+            assert card["deckName"] == "MixedQueue"
