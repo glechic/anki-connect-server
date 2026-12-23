@@ -1,6 +1,7 @@
 import atexit
 import signal
 import sys
+import threading
 from typing import Any, Literal, cast
 
 from fastmcp import FastMCP
@@ -20,6 +21,7 @@ from anki_connect_server.tool_metadata import (
 from anki_connect_server.types import JsonObject, JsonValue, NoteInput
 
 _anki_wrapper: AnkiWrapper | None = None
+_review_lock = threading.RLock()
 
 
 def get_anki_wrapper() -> AnkiWrapper:
@@ -396,15 +398,21 @@ def get_sync_status() -> JsonObject:
 
 
 @mcp.tool(annotations=DESTRUCTIVE_WRITE)
-def answer_card(card_id: int, ease: Literal[1, 2, 3, 4]) -> bool:
+def answer_card(card_id: int, ease: Literal[1, 2, 3, 4], expected_reps: int) -> bool:
     """Record a native Anki review: 1=Again, 2=Hard, 3=Good, 4=Easy.
 
+    Pass the reps value from the card as expected_reps. Stale reviews are rejected.
     Only call after the learner answers. This changes scheduling and review
     history. Do not retry blindly; sync separately to publish the review.
     """
     if ease not in (1, 2, 3, 4):
         raise ValueError("ease must be between 1 and 4")
-    return get_anki_wrapper().answer_cards([{"cardId": card_id, "ease": ease}])[0]
+    with _review_lock:
+        wrapper = get_anki_wrapper()
+        cards = wrapper.cards_info([card_id])
+        if not cards or cards[0].get("reps") != expected_reps:
+            raise ValueError("Stale review state; refresh card before answering")
+        return wrapper.answer_cards([{"cardId": card_id, "ease": ease}])[0]
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -444,27 +452,28 @@ def get_review_queue(deck_id: int, limit: int = 1) -> JsonObject:
     """
     if not 1 <= limit <= 100:
         raise ValueError("limit must be between 1 and 100")
-    wrapper = get_anki_wrapper()
-    if deck_id not in wrapper.deck_names_and_ids().values():
-        raise ValueError("Unknown deck ID")
-    from anki.decks import DeckId
+    with _review_lock:
+        wrapper = get_anki_wrapper()
+        if deck_id not in wrapper.deck_names_and_ids().values():
+            raise ValueError("Unknown deck ID")
+        from anki.decks import DeckId
 
-    wrapper.col.decks.select(DeckId(deck_id))
-    from anki.scheduler.v3 import Scheduler  # pyright: ignore[reportMissingTypeStubs]
+        wrapper.col.decks.select(DeckId(deck_id))
+        from anki.scheduler.v3 import Scheduler  # pyright: ignore[reportMissingTypeStubs]
 
-    scheduler = wrapper.col.sched
-    if not isinstance(scheduler, Scheduler):
-        raise RuntimeError("Native scheduler unavailable")
-    queue = scheduler.get_queued_cards(fetch_limit=limit)
-    return cast(
-        JsonObject,
-        {
-            "cards": wrapper.cards_info([entry.card.id for entry in queue.cards]),
-            "new_count": queue.new_count,
-            "learning_count": queue.learning_count,
-            "review_count": queue.review_count,
-        },
-    )
+        scheduler = wrapper.col.sched
+        if not isinstance(scheduler, Scheduler):
+            raise RuntimeError("Native scheduler unavailable")
+        queue = scheduler.get_queued_cards(fetch_limit=limit)
+        return cast(
+            JsonObject,
+            {
+                "cards": wrapper.cards_info([entry.card.id for entry in queue.cards]),
+                "new_count": queue.new_count,
+                "learning_count": queue.learning_count,
+                "review_count": queue.review_count,
+            },
+        )
 
 
 @mcp.tool(annotations=IDEMPOTENT_WRITE)
