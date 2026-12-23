@@ -503,3 +503,38 @@ def test_duplicate_mcp_review_rejected():
     with pytest.raises(ValueError, match="Stale review"):
         answer_card(card_id, 4, 0)
     assert len(get_reviews_of_cards([card_id])[card_id]) == 1
+
+
+def test_concurrent_mcp_deck_selection():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from anki_connect_server.mcp_server import (
+        add_note,
+        create_deck,
+        find_cards,
+        get_next_card,
+    )
+
+    decks = [create_deck("ConcurrentA"), create_deck("ConcurrentB")]
+    add_note("ConcurrentA", "Basic", {"Front": "ConcurrentAlpha", "Back": "A"})
+    add_note("ConcurrentB", "Basic", {"Front": "ConcurrentBeta", "Back": "B"})
+    expected = [find_cards("ConcurrentAlpha")[0], find_cards("ConcurrentBeta")[0]]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(get_next_card, decks * 5))
+    for index, card in enumerate(results):
+        assert card is not None
+        assert card["cardId"] == expected[index % 2]
+
+
+def test_mcp_queue_daily_new_limit(api_wrapper):
+    from anki_connect_server.mcp_server import add_note, create_deck, get_review_queue
+
+    deck_id = create_deck("LimitedQueue")
+    config = api_wrapper.col.decks.get_config(1)
+    config["new"]["perDay"] = 1
+    api_wrapper.col.decks.update_config(config)
+    for index in range(3):
+        add_note("LimitedQueue", "Basic", {"Front": f"Limit{index}", "Back": "A"})
+    queue = get_review_queue(deck_id, 10)
+    assert queue["new_count"] == 1
+    assert len(cast(list[JsonObject], queue["cards"])) == 1
