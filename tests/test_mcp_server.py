@@ -408,9 +408,12 @@ def test_native_mcp_review(ease):
 
     add_note("Default", "Basic", {"Front": "Review", "Back": "Answer"})
     card_id = find_cards("Review")[0]
+    from anki_connect_server.mcp_server import get_cards_info as card_info
+
+    token = cast(str, card_info([card_id])[0]["review_token"])
     before = get_cards_info([card_id])[0]
     assert get_reviews_of_cards([card_id])[card_id] == []
-    assert answer_card(card_id, ease, 0) is True
+    assert answer_card(card_id, ease, 0, token) is True
     after = get_cards_info([card_id])[0]
     assert after["reps"] != before["reps"]
     history = get_reviews_of_cards([card_id])[card_id]
@@ -446,6 +449,9 @@ def test_native_mcp_queue():
     add_note("ReviewQueue", "Basic", {"Front": "QueueTest", "Back": "Answer"})
     add_note("Default", "Basic", {"Front": "OtherDeck", "Back": "Answer"})
     card_id = find_cards("QueueTest")[0]
+    from anki_connect_server.mcp_server import get_cards_info as card_info
+
+    token = cast(str, card_info([card_id])[0]["review_token"])
     queue = get_review_queue(deck_id)
     assert queue["new_count"] == 1
     card = get_next_card(deck_id)
@@ -455,7 +461,7 @@ def test_native_mcp_queue():
     assert set(intervals) == {"again", "hard", "good", "easy"}
     assert all(intervals.values())
     assert get_reviews_of_cards([card_id])[card_id] == []
-    assert answer_card(card_id, 4, 0)
+    assert answer_card(card_id, 4, 0, token)
     assert get_next_card(deck_id) is None
 
 
@@ -479,7 +485,10 @@ def test_native_mcp_review_persists_after_reopen(api_wrapper):
 
     add_note("Default", "Basic", {"Front": "PersistReview", "Back": "Answer"})
     card_id = find_cards("PersistReview")[0]
-    assert answer_card(card_id, 4, 0)
+    from anki_connect_server.mcp_server import get_cards_info as card_info
+
+    token = cast(str, card_info([card_id])[0]["review_token"])
+    assert answer_card(card_id, 4, 0, token)
     history = get_reviews_of_cards([card_id])[card_id]
     card = get_cards_info([card_id])[0]
     api_wrapper._reopen_collection()  # pyright: ignore[reportPrivateUsage]
@@ -499,9 +508,12 @@ def test_duplicate_mcp_review_rejected():
 
     add_note("Default", "Basic", {"Front": "DuplicateReview", "Back": "Answer"})
     card_id = find_cards("DuplicateReview")[0]
-    assert answer_card(card_id, 4, 0)
+    from anki_connect_server.mcp_server import get_cards_info as card_info
+
+    token = cast(str, card_info([card_id])[0]["review_token"])
+    assert answer_card(card_id, 4, 0, token)
     with pytest.raises(ValueError, match="Stale review"):
-        answer_card(card_id, 4, 0)
+        answer_card(card_id, 4, 0, token)
     assert len(get_reviews_of_cards([card_id])[card_id]) == 1
 
 
@@ -553,6 +565,26 @@ def test_mcp_review_with_fsrs_enabled(api_wrapper):
     assert api_wrapper.col.get_config("fsrs") is True
     add_note("Default", "Basic", {"Front": "FSRSReview", "Back": "Answer"})
     card_id = find_cards("FSRSReview")[0]
+    from anki_connect_server.mcp_server import get_cards_info as card_info
+
+    token = cast(str, card_info([card_id])[0]["review_token"])
     assert get_next_intervals(card_id)["easy"]
-    assert answer_card(card_id, 4, 0)
+    assert answer_card(card_id, 4, 0, token)
     assert get_reviews_of_cards([card_id])[card_id][0]["ease"] == 4
+
+
+def test_mcp_queue_matches_native_order(api_wrapper):
+    from anki.scheduler.v3 import Scheduler  # pyright: ignore[reportMissingTypeStubs]
+
+    from anki_connect_server.mcp_server import add_note, create_deck, get_review_queue
+
+    deck_id = create_deck("OrderedQueue")
+    for index in range(3):
+        add_note("OrderedQueue", "Basic", {"Front": f"Order{index}", "Back": "A"})
+    queue = get_review_queue(deck_id, 3)
+    scheduler = api_wrapper.col.sched
+    assert isinstance(scheduler, Scheduler)
+    native = scheduler.get_queued_cards(fetch_limit=3)
+    assert [card["cardId"] for card in cast(list[JsonObject], queue["cards"])] == [
+        entry.card.id for entry in native.cards
+    ]
