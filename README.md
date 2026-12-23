@@ -422,7 +422,7 @@ This is a **SQLite lock contention** error, not a media-sync issue — despite w
 - `get_next_card` / `get_review_queue` - Select an existing deck and fetch its native scheduler queue
 - `get_next_intervals` - Preview native answer interval labels
 
-For scheduled conversational review, fetch the next card using `get_next_card`, present its question, then call `answer_card` after the learner responds. Fetch again after each answer. Queue tools change the shared collection's active deck; concurrent clients should coordinate deck selection. For free practice, `find_cards` can select arbitrary candidates outside the native queue. Reviews use the native scheduler; call `sync` to publish changes to AnkiWeb. Do not blindly retry a review write.
+For scheduled conversational review, fetch the next card using `get_next_card`, present its question, then call `answer_card` with the card's original `reps` as `expected_reps` after the learner responds. A stale repetition count is rejected; do not refresh it merely to retry a lost response. Fetch again after each answer. Queue tools change the shared collection's active deck; queue selection and review writes are serialized within the MCP process. Other collection mutations and synchronization still require coordination. For free practice, `find_cards` can select arbitrary candidates outside the native queue. Reviews use the native scheduler; call `sync` to publish changes to AnkiWeb. Do not blindly retry a review write.
 - `get_all_tags` - Get all tags
 - `add_tags` / `remove_tags` - Manage tags
 - `get_media_dir_path` - Get media directory
