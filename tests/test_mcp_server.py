@@ -538,3 +538,21 @@ def test_mcp_queue_daily_new_limit(api_wrapper):
     queue = get_review_queue(deck_id, 10)
     assert queue["new_count"] == 1
     assert len(cast(list[JsonObject], queue["cards"])) == 1
+
+
+def test_mcp_review_with_fsrs_enabled(api_wrapper):
+    from anki_connect_server.mcp_server import (
+        add_note,
+        answer_card,
+        find_cards,
+        get_next_intervals,
+        get_reviews_of_cards,
+    )
+
+    api_wrapper.col.set_config("fsrs", True)
+    assert api_wrapper.col.get_config("fsrs") is True
+    add_note("Default", "Basic", {"Front": "FSRSReview", "Back": "Answer"})
+    card_id = find_cards("FSRSReview")[0]
+    assert get_next_intervals(card_id)["easy"]
+    assert answer_card(card_id, 4, 0)
+    assert get_reviews_of_cards([card_id])[card_id][0]["ease"] == 4
