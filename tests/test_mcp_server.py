@@ -107,6 +107,10 @@ class TestMCPWrapper:
         result = get_notes_info([note_id])
         assert len(result) == 1
         assert result[0]["noteId"] == note_id
+        # Upstream parity: card ids belonging to the note (issue #21).
+        cards = cast(list[int], result[0]["cards"])
+        assert len(cards) == 1
+        assert isinstance(cards[0], int)
 
     def test_delete_notes(self):
         """Test delete_notes MCP tool."""

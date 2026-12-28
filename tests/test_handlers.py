@@ -1081,6 +1081,26 @@ class TestNoteHandlers:
         result = await handle_notes_info(anki_wrapper, NotesIdsParams(notes=[note_id]))
         assert len(result) == 1
         assert result[0]["noteId"] == note_id
+        # Upstream parity: card ids belonging to the note (issue #21).
+        expected_cards = [int(c) for c in anki_wrapper.col.card_ids_of_note(note_id)]
+        assert result[0]["cards"] == expected_cards
+
+    @pytest.mark.asyncio
+    async def test_handle_notes_info_multi_card_note(self, anki_wrapper):
+        """notesInfo.cards must list every card of the note (issue #21).
+
+        A "Basic (and reversed card)" note generates two cards; both card
+        ids must be reported, matching the collection's card ids for the
+        note.
+        """
+        note_id = anki_wrapper.add_note(_note(model="Basic (and reversed card)"))
+        result = await handle_notes_info(anki_wrapper, NotesIdsParams(notes=[note_id]))
+        assert len(result) == 1
+        cards = cast(list[int], result[0]["cards"])
+        expected_cards = [int(c) for c in anki_wrapper.col.card_ids_of_note(note_id)]
+        assert len(expected_cards) == 2
+        assert cards == expected_cards
+        assert all(isinstance(c, int) for c in cards)
 
     @pytest.mark.asyncio
     async def test_handle_delete_notes(self, anki_wrapper):

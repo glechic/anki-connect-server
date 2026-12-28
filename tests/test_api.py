@@ -322,6 +322,9 @@ async def test_notes_info_action(app_with_wrapper):
         data = response.json()
         assert len(data["result"]) == 1
         assert data["result"][0]["noteId"] == note_id
+        # Upstream parity: card ids belonging to the note (issue #21).
+        expected_cards = [int(c) for c in anki_wrapper.col.card_ids_of_note(note_id)]
+        assert data["result"][0]["cards"] == expected_cards
 
 
 @pytest.mark.asyncio
