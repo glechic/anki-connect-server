@@ -1151,12 +1151,12 @@ class AnkiWrapper:
     def update_note_model(
         self, note_id: int, model_name: str, fields: dict[str, str], tags: list[str]
     ) -> None:
-        """Change a note's model, replacing its fields and tags (upstream parity).
+        """Change a note's model, replacing its fields and tags (upstream action).
 
-        Cards keep their scheduling and are matched to the new templates by
-        position. The note is reassigned directly because anki's
-        change_notetype_of_notes() modifies the schema, which forces a
-        one-way full sync.
+        Fields and templates are matched by position; upstream maps them by
+        name. Cards keep their scheduling: the note is reassigned directly
+        instead of through anki's change_notetype_of_notes(), which modifies
+        the schema and forces a one-way full sync.
         """
         if not fields:
             raise ValueError("Fields must be provided as a dictionary")
@@ -1167,22 +1167,82 @@ class AnkiWrapper:
         model = self._get_model_by_name(model_name)
         if model is None:
             raise ValueError(f"Model '{model_name}' not found")
-        if model["type"] != MODEL_CLOZE:
-            # Remove cards beyond the last template, but never the note's only
-            # card: it carries the review history. This comes first because
-            # update_note() generates the missing cards.
-            cards = note.cards()
-            extra = [card for card in cards if card.ord >= len(self._model_templates(model))]
-            if extra and len(extra) == len(cards):
-                card = extra.pop(0)
-                card.ord = 0
-                self.col.update_card(card)
-            if extra:
-                self.col.remove_cards_and_orphaned_notes([card.id for card in extra])
+        templates = self._model_templates(model)
+        field_values = [fields.get(cast(str, f["name"]), "") for f in self._model_fields(model)]
+        pre_cards = note.cards()
+        is_cloze = model["type"] == MODEL_CLOZE
+
+        # Plan the card reconciliation from the pre-update state, so that a
+        # failing update leaves the note's cards untouched (anki's
+        # update_note() generates the missing cards, so generation must not
+        # run while the leftovers are still there: it would replace the
+        # history card with a fresh one).
+        if is_cloze:
+            # Cloze cards are one per cloze deletion and do not follow the
+            # template count (deletion N is card ord N-1); cards the new
+            # fields no longer produce must be pruned, while anki's backend
+            # leaves them in place.
+            keep_ords = self._cloze_keep_ords(
+                templates, field_values, [cast(str, f["name"]) for f in self._model_fields(model)]
+            )
+            rescue = None
+            if pre_cards and {card.ord for card in pre_cards}.isdisjoint(keep_ords):
+                rescue = pre_cards[0]
+            prune = [card for card in pre_cards if card is not rescue and card.ord not in keep_ords]
+        else:
+            rescue = None
+            extra = [card for card in pre_cards if card.ord >= len(templates)]
+            if extra and len(extra) == len(pre_cards):
+                # Never the note's only card: it carries the review history.
+                rescue = extra.pop(0)
+            prune = extra
+
+        if rescue is not None:
+            # Move the history card to the first card slot before the
+            # backend's update, so that generation reuses it instead of
+            # minting a schedule-less replacement.
+            rescue.ord = 0
+            self.col.update_card(rescue)
+
         note.mid = NotetypeId(model["id"])
-        note.fields = [fields.get(cast(str, f["name"]), "") for f in self._model_fields(model)]
+        note.fields = field_values
         note.tags = tags
         self.col.update_note(note)
+
+        if prune:
+            # The backend may already have removed any of the leftovers
+            # (cloze regeneration); only prune what is still there.
+            remaining_ids = {card.id for card in self.col.get_note(NoteId(note_id)).cards()}
+            stale = [card.id for card in prune if card.id in remaining_ids]
+            if stale:
+                self.col.remove_cards_and_orphaned_notes(stale)
+
+    def _cloze_keep_ords(
+        self,
+        templates: list[TemplateDict],
+        field_values: list[str],
+        field_names: list[str],
+    ) -> set[int]:
+        """Card ords a cloze conversion should keep for the given fields.
+
+        The note's cloze deletions, extracted from the fields the templates
+        reference through {{cloze:Field}} markers (every field when none is
+        referenced). Deletion N is card ord N-1; a note without deletions
+        keeps its history card as an empty-cloze card.
+        """
+        cloze_field_ids = {
+            index
+            for index, name in enumerate(field_names)
+            if any(
+                cast(str, template.get("qfmt", "")).find(f"{{{{cloze:{name}}}}}") != -1
+                for template in templates
+            )
+        }
+        values = (
+            [field_values[index] for index in cloze_field_ids] if cloze_field_ids else field_values
+        )
+        ords = {int(match) - 1 for value in values for match in re.findall(r"\{\{c(\d+)", value)}
+        return ords or {0}
 
     def add_tags(self, notes: list[int], tags: str) -> None:
         self.col.tags.bulk_add([NoteId(n) for n in notes], tags)

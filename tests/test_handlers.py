@@ -946,6 +946,38 @@ class TestNoteHandlers:
             assert cards[0].ord == 0
 
     @pytest.mark.asyncio
+    async def test_handle_update_note_model_to_cloze_removes_extra_cards(self, anki_wrapper):
+        """Converting to Cloze also prunes cards without a template.
+
+        A reversed card has no template under the Cloze model, which has a
+        single template; the surviving card keeps its review history.
+        """
+        from anki_connect_server.handlers import dispatch
+
+        note_id = anki_wrapper.add_note(_note(model="Basic (and reversed card)"))
+        first = anki_wrapper.col.get_note(note_id).card_ids()[0]
+        anki_wrapper.col.sched.set_due_date([first], "7!")
+        schema = anki_wrapper.col.db.scalar("select scm from col")
+
+        await dispatch(
+            "updateNoteModel",
+            {
+                "note": {
+                    "id": note_id,
+                    "deckName": "Default",
+                    "modelName": "Cloze",
+                    "fields": {"Text": "{{c1::one}}"},
+                }
+            },
+            anki_wrapper,
+        )
+
+        cards = anki_wrapper.col.get_note(note_id).cards()
+        assert [card.id for card in cards] == [first]
+        assert anki_wrapper.col.get_card(CardId(first)).ivl == 7
+        assert anki_wrapper.col.db.scalar("select scm from col") == schema
+
+    @pytest.mark.asyncio
     async def test_handle_update_note_model_errors(self, anki_wrapper):
         """updateNoteModel for a missing model or note raises upstream's errors."""
         from anki_connect_server.handlers import dispatch
