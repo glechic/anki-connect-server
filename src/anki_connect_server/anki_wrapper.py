@@ -1717,11 +1717,20 @@ class AnkiWrapper:
         path = os.path.join(self.col.media.dir(), pattern)  # noqa: PTH118
         return [os.path.basename(p) for p in glob.glob(path)]  # noqa: PTH119, PTH207
 
-    def store_media_file(self, filename: str, data: str, url: str = "", path: str = "") -> None:
+    def store_media_file(
+        self,
+        filename: str,
+        data: str,
+        url: str = "",
+        path: str = "",
+        delete_existing: bool = True,
+    ) -> None:
         """Store media from base64 data, a URL, or a server-side file path.
 
         Mirrors upstream Anki-Connect: exactly one source must be provided,
-        with data taking precedence over url and path.
+        with data taking precedence over url and path. An existing file is
+        replaced; without delete_existing anki stores different content
+        under a new name instead.
         """
         if data:
             file_data = base64.b64decode(data)
@@ -1734,6 +1743,11 @@ class AnkiWrapper:
                 raise ValueError(f"Cannot read media file at {path}: {error}") from error
         else:
             raise ValueError("One of data, url or path is required")
+        filename = self._sanitize_media_filename(filename)
+        if not filename:
+            raise ValueError("A valid filename is required")
+        if delete_existing and self.col.media.have(filename):
+            self.delete_media_file(filename)
         self.col.media.write_data(filename, file_data)
 
     @staticmethod

@@ -378,6 +378,7 @@ class StoreMediaFileParams(_BaseParams):
     data: str = ""
     url: str = ""
     path: str = ""
+    deleteExisting: bool = True
 
 
 class FilenameParams(_BaseParams):

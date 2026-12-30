@@ -18,6 +18,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   create the model on this error (e.g. `yanki style`) now work.
 - `createModel` honors `isCloze`. It was ignored and a standard model was
   created, so a note only got a card for its first cloze deletion.
+- `storeMediaFile` accepts `deleteExisting` and, like upstream AnkiConnect,
+  replaces an existing file by default. The parameter was rejected, so clients
+  that send it (e.g. Yanki) could not store media, and different content for
+  an existing name was stored under a new name.
 - `notesInfo` now returns the `cards` field — the ids of the note's cards
   ([] for a cardless note), matching upstream AnkiConnect (issue #21).
   Clients that resolve a note's deck through `cards` (e.g. Yanki) work again.

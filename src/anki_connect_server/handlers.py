@@ -568,7 +568,14 @@ async def handle_get_media_files_names(
 
 
 async def handle_store_media_file(wrapper: AnkiWrapper, params: StoreMediaFileParams) -> None:
-    await _run(wrapper.store_media_file, params.filename, params.data, params.url, params.path)
+    await _run(
+        wrapper.store_media_file,
+        params.filename,
+        params.data,
+        params.url,
+        params.path,
+        params.deleteExisting,
+    )
 
 
 async def handle_retrieve_media_file(wrapper: AnkiWrapper, params: FilenameParams) -> str | None:

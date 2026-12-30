@@ -2078,6 +2078,37 @@ class TestMediaHandlers:
         )
 
     @pytest.mark.asyncio
+    async def test_handle_store_media_file_delete_existing(self, anki_wrapper):
+        """storeMediaFile replaces an existing file unless deleteExisting is false."""
+        from anki_connect_server.handlers import dispatch
+
+        old, new, other = (base64.b64encode(c).decode() for c in (b"old", b"new", b"other"))
+        await dispatch("storeMediaFile", {"filename": "t.mp3", "data": old}, anki_wrapper)
+        await dispatch(
+            "storeMediaFile",
+            {"filename": "t.mp3", "data": new, "deleteExisting": True},
+            anki_wrapper,
+        )
+        assert anki_wrapper.get_media_files_names() == ["t.mp3"]
+        assert anki_wrapper.retrieve_media_file("t.mp3") == new
+
+        await dispatch(
+            "storeMediaFile",
+            {"filename": "t.mp3", "data": other, "deleteExisting": False},
+            anki_wrapper,
+        )
+        assert len(anki_wrapper.get_media_files_names()) == 2
+        assert anki_wrapper.retrieve_media_file("t.mp3") == new
+
+    @pytest.mark.asyncio
+    async def test_handle_store_media_file_requires_filename(self, anki_wrapper):
+        """storeMediaFile without a usable filename raises a client-facing error."""
+        from anki_connect_server.handlers import dispatch
+
+        with pytest.raises(ValueError, match="A valid filename is required"):
+            await dispatch("storeMediaFile", {"filename": "..", "data": "eA=="}, anki_wrapper)
+
+    @pytest.mark.asyncio
     async def test_handle_store_media_file_bad_url_raises(self, anki_wrapper):
         """storeMediaFile with an unreachable URL raises a client-facing error."""
         from anki_connect_server.handlers import dispatch
