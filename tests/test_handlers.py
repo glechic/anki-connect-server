@@ -731,6 +731,22 @@ class TestNoteHandlers:
         assert result is not None
 
     @pytest.mark.asyncio
+    async def test_handle_add_note_missing_model_raises(self, anki_wrapper):
+        """addNote for a missing model raises upstream's error."""
+        with pytest.raises(ValueError, match="model was not found: NonExistentModel"):
+            await handle_add_note(anki_wrapper, AddNoteParams(note=_note(model="NonExistentModel")))
+
+    @pytest.mark.asyncio
+    async def test_handle_add_notes_missing_model(self, anki_wrapper):
+        """addNotes reports a note with a missing model as None and adds the rest."""
+        result = await handle_add_notes(
+            anki_wrapper,
+            AddNotesParams(notes=[_note(model="NonExistentModel"), _note(front="Added")]),
+        )
+        assert result[0] is None
+        assert anki_wrapper.find_notes("Added") == [result[1]]
+
+    @pytest.mark.asyncio
     async def test_handle_add_notes(self, anki_wrapper):
         """Test addNotes handler."""
         result = await handle_add_notes(

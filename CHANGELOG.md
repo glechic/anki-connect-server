@@ -7,6 +7,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
+- `addNote` for a missing model fails with `model was not found: <name>`
+  instead of returning `null`, matching upstream AnkiConnect. Clients that
+  create the model on this error (e.g. Yanki) can sync into a new collection.
 - `notesInfo` now returns the `cards` field — the ids of the note's cards
   ([] for a cardless note), matching upstream AnkiConnect (issue #21).
   Clients that resolve a note's deck through `cards` (e.g. Yanki) work again.
