@@ -115,6 +115,7 @@ from anki_connect_server.types import (
     GetMediaFilesNamesParams,
     GetNoteTagsParams,
     InsertReviewsParams,
+    JsonObject,
     ModelFieldAddParams,
     ModelFieldRemoveParams,
     ModelFieldRenameParams,
@@ -818,6 +819,80 @@ class TestNoteHandlers:
                 {"note": {"id": 999999999, "fields": {"Front": "x"}}},
                 anki_wrapper,
             )
+
+    @pytest.mark.asyncio
+    async def test_handle_update_note_model(self, anki_wrapper):
+        """updateNoteModel keeps the note id and its card's scheduling.
+
+        The schema must stay unmodified, or the next sync would be a one-way
+        full sync.
+        """
+        from anki_connect_server.handlers import dispatch
+
+        note_id = anki_wrapper.add_note(_note())
+        card_id = anki_wrapper.find_cards(f"nid:{note_id}")[0]
+        anki_wrapper.col.sched.set_due_date([card_id], "7!")
+        schema = anki_wrapper.col.db.scalar("select scm from col")
+
+        await dispatch(
+            "updateNoteModel",
+            {
+                "note": {
+                    "id": note_id,
+                    "deckName": "Default",
+                    "modelName": "Cloze",
+                    "fields": {"Text": "{{c1::one}} {{c2::two}}"},
+                    "tags": ["new"],
+                }
+            },
+            anki_wrapper,
+        )
+
+        note = anki_wrapper.col.get_note(note_id)
+        assert anki_wrapper.notes_info([note_id])[0]["modelName"] == "Cloze"
+        assert note["Text"] == "{{c1::one}} {{c2::two}}"
+        assert note.tags == ["new"]
+        assert len(note.card_ids()) == 2
+        assert note.card_ids()[0] == card_id
+        assert anki_wrapper.col.get_card(CardId(card_id)).ivl == 7
+        assert anki_wrapper.col.db.scalar("select scm from col") == schema
+
+    @pytest.mark.asyncio
+    async def test_handle_update_note_model_removes_extra_cards(self, anki_wrapper):
+        """Cards without a template in the new model go, but never the last one."""
+        from anki_connect_server.handlers import dispatch
+
+        for only_second_card in (False, True):
+            note_id = anki_wrapper.add_note(_note(model="Basic (and reversed card)"))
+            first, second = anki_wrapper.col.get_note(note_id).card_ids()
+            if only_second_card:
+                anki_wrapper.col.db.execute("delete from cards where id = ?", first)
+
+            await dispatch(
+                "updateNoteModel",
+                {"note": {"id": note_id, "modelName": "Basic", "fields": {"Front": "f"}}},
+                anki_wrapper,
+            )
+
+            cards = anki_wrapper.col.get_note(note_id).cards()
+            assert [card.id for card in cards] == [second if only_second_card else first]
+            assert cards[0].ord == 0
+
+    @pytest.mark.asyncio
+    async def test_handle_update_note_model_errors(self, anki_wrapper):
+        """updateNoteModel for a missing model or note raises upstream's errors."""
+        from anki_connect_server.handlers import dispatch
+
+        note_id = anki_wrapper.add_note(_note())
+        valid: JsonObject = {"id": note_id, "modelName": "Basic", "fields": {"Front": "x"}}
+        invalid: list[tuple[JsonObject, str]] = [
+            ({"modelName": "Nope"}, "Model 'Nope' not found"),
+            ({"id": 999999999}, "Note was not found: 999999999"),
+            ({"fields": {}}, "Fields must be provided"),
+        ]
+        for change, message in invalid:
+            with pytest.raises(ValueError, match=message):
+                await dispatch("updateNoteModel", {"note": {**valid, **change}}, anki_wrapper)
 
     @pytest.mark.asyncio
     async def test_handle_can_add_notes(self, anki_wrapper):

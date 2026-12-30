@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `updateNoteModel`: change a note's model, fields and tags, keeping the note
+  id and its cards' scheduling, without forcing a full sync. Clients that
+  convert notes between models (e.g. Yanki) need it.
+
 ### Fixed
 - `notesInfo` now returns the `cards` field — the ids of the note's cards
   ([] for a cardless note), matching upstream AnkiConnect (issue #21).

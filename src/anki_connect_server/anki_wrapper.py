@@ -17,7 +17,7 @@ from typing import Any, cast
 
 from anki.collection import Collection, StripHtmlMode
 from anki.cards import CardId
-from anki.consts import CARD_TYPE_RELEARNING, QUEUE_TYPE_LRN
+from anki.consts import CARD_TYPE_RELEARNING, MODEL_CLOZE, QUEUE_TYPE_LRN
 from anki.decks import DeckConfigDict, DeckConfigId, DeckId, DeckTreeNode
 from anki.errors import CardTypeError, NotFoundError
 from anki.models import FieldDict, NotetypeDict, NotetypeId, TemplateDict
@@ -1142,6 +1142,42 @@ class AnkiWrapper:
             self.update_note_fields(note)
         if tag_list:
             self.update_note_tags(note_id, tag_list)
+
+    def update_note_model(
+        self, note_id: int, model_name: str, fields: dict[str, str], tags: list[str]
+    ) -> None:
+        """Change a note's model, replacing its fields and tags (upstream parity).
+
+        Cards keep their scheduling and are matched to the new templates by
+        position. The note is reassigned directly because anki's
+        change_notetype_of_notes() modifies the schema, which forces a
+        one-way full sync.
+        """
+        if not fields:
+            raise ValueError("Fields must be provided as a dictionary")
+        try:
+            note = self.col.get_note(NoteId(note_id))
+        except NotFoundError as e:
+            raise ValueError(f"Note was not found: {note_id}") from e
+        model = self._get_model_by_name(model_name)
+        if model is None:
+            raise ValueError(f"Model '{model_name}' not found")
+        if model["type"] != MODEL_CLOZE:
+            # Remove cards beyond the last template, but never the note's only
+            # card: it carries the review history. This comes first because
+            # update_note() generates the missing cards.
+            cards = note.cards()
+            extra = [card for card in cards if card.ord >= len(self._model_templates(model))]
+            if extra and len(extra) == len(cards):
+                card = extra.pop(0)
+                card.ord = 0
+                self.col.update_card(card)
+            if extra:
+                self.col.remove_cards_and_orphaned_notes([card.id for card in extra])
+        note.mid = NotetypeId(model["id"])
+        note.fields = [fields.get(cast(str, f["name"]), "") for f in self._model_fields(model)]
+        note.tags = tags
+        self.col.update_note(note)
 
     def add_tags(self, notes: list[int], tags: str) -> None:
         self.col.tags.bulk_add([NoteId(n) for n in notes], tags)

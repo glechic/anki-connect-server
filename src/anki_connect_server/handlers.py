@@ -67,6 +67,7 @@ from anki_connect_server.types import (
     StoreMediaFileParams,
     SuspendedParams,
     UpdateNoteFieldsParams,
+    UpdateNoteModelParams,
     UpdateNoteParams,
     UpdateNoteTagsParams,
 )
@@ -388,6 +389,11 @@ async def handle_update_note(wrapper: AnkiWrapper, params: UpdateNoteParams) -> 
     await _run(wrapper.update_note, params.note.model_dump())
 
 
+async def handle_update_note_model(wrapper: AnkiWrapper, params: UpdateNoteModelParams) -> None:
+    note = params.note
+    await _run(wrapper.update_note_model, note.id, note.modelName, note.fields, note.tags)
+
+
 async def handle_add_tags(wrapper: AnkiWrapper, params: AddTagsParams) -> None:
     await _run(wrapper.add_tags, params.notes, params.tags)
 
@@ -702,6 +708,7 @@ ACTION_HANDLERS: dict[str, tuple[type[BaseModel], Handler[Any]]] = {
     "canAddNotesWithErrorDetail": (AddNotesParams, handle_can_add_notes_with_error_detail),
     "updateNoteFields": (UpdateNoteFieldsParams, handle_update_note_fields),
     "updateNote": (UpdateNoteParams, handle_update_note),
+    "updateNoteModel": (UpdateNoteModelParams, handle_update_note_model),
     "addTags": (AddTagsParams, handle_add_tags),
     "removeTags": (AddTagsParams, handle_remove_tags),
     "getTags": (EmptyParams, handle_get_tags),

@@ -249,6 +249,24 @@ class UpdateNoteParams(_BaseParams):
     note: NoteUpdate
 
 
+class NoteModelUpdate(BaseModel):
+    """The note object of updateNoteModel.
+
+    Unknown keys are ignored: clients send their whole note object (Yanki
+    includes deckName and noteId), which upstream accepts.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+    id: int
+    modelName: str
+    fields: dict[str, str]
+    tags: list[str] = Field(default_factory=list)
+
+
+class UpdateNoteModelParams(_BaseParams):
+    note: NoteModelUpdate
+
+
 class NotesIdsParams(_BaseParams):
     """Shared by actions keyed on a list of note ids."""
 

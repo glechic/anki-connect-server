@@ -285,6 +285,7 @@ curl -X POST http://localhost:8765/api \
 - `canAddNotesWithErrorDetail` - Check whether notes can be added, with per-note error details
 - `updateNoteFields` - Update note fields
 - `updateNote` - Update note fields and/or tags in one call
+- `updateNoteModel` - Change a note's model, replacing its fields and tags
 - `findNotes` - Search for notes
 - `notesInfo` - Get note details
 - `deleteNotes` - Delete notes
