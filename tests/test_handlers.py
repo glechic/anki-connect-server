@@ -326,6 +326,12 @@ class TestModelHandlers:
         assert "css" in result
 
     @pytest.mark.asyncio
+    async def test_handle_model_styling_missing_model_raises(self, anki_wrapper):
+        """modelStyling for a missing model raises upstream's error."""
+        with pytest.raises(ValueError, match="model was not found: NonExistentModel"):
+            await handle_model_styling(anki_wrapper, ModelNameParams(modelName="NonExistentModel"))
+
+    @pytest.mark.asyncio
     async def test_handle_model_fields_on_templates(self, anki_wrapper):
         """Test modelFieldsOnTemplates handler.
 
