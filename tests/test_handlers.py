@@ -329,6 +329,30 @@ class TestModelHandlers:
         assert "Back" in result
 
     @pytest.mark.asyncio
+    async def test_handle_create_model_cloze(self, anki_wrapper):
+        """createModel with isCloze generates one card per cloze deletion."""
+        from anki_connect_server.handlers import dispatch
+
+        await dispatch(
+            "createModel",
+            {
+                "modelName": "TestCloze",
+                "inOrderFields": ["Text"],
+                "cardTemplates": [{"Front": "{{cloze:Text}}", "Back": "{{cloze:Text}}"}],
+                "isCloze": True,
+            },
+            anki_wrapper,
+        )
+        note_id = anki_wrapper.add_note(
+            {
+                "deckName": "Default",
+                "modelName": "TestCloze",
+                "fields": {"Text": "{{c1::one}} {{c2::two}}"},
+            }
+        )
+        assert len(anki_wrapper.find_cards(f"nid:{note_id}")) == 2
+
+    @pytest.mark.asyncio
     async def test_handle_model_styling(self, anki_wrapper):
         """Test modelStyling handler."""
         result = await handle_model_styling(anki_wrapper, ModelNameParams(modelName="Basic"))

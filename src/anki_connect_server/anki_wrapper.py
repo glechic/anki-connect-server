@@ -17,7 +17,7 @@ from typing import Any, cast
 
 from anki.collection import Collection, StripHtmlMode
 from anki.cards import CardId
-from anki.consts import CARD_TYPE_RELEARNING, QUEUE_TYPE_LRN
+from anki.consts import CARD_TYPE_RELEARNING, MODEL_CLOZE, QUEUE_TYPE_LRN
 from anki.decks import DeckConfigDict, DeckConfigId, DeckId, DeckTreeNode
 from anki.errors import CardTypeError, NotFoundError
 from anki.models import FieldDict, NotetypeDict, NotetypeId, TemplateDict
@@ -654,6 +654,8 @@ class AnkiWrapper:
         is_cloze: bool = False,
     ) -> JsonObject:
         notetype = self.col.models.new(model_name)
+        if is_cloze:
+            notetype["type"] = MODEL_CLOZE
         for field_name in in_order_fields:
             field = self.col.models.new_field(field_name)
             self.col.models.add_field(notetype, field)
