@@ -27,7 +27,7 @@ from anki_client import Client, check, die, record, summary
 DEFAULT_README = str(Path(__file__).resolve().parent.parent / "README.md")
 
 EXPECTED_RP = {"permission": "granted", "requireApikey": False, "version": 6}
-EXPECTED_COUNT = 94  # 91 upstream + canAddNotesWithErrorDetail + syncMedia + syncStatus
+EXPECTED_COUNT = 95  # 92 upstream + canAddNotesWithErrorDetail + syncMedia + syncStatus
 REQUIRED_MEMBERS = [
     "answerCards",
     "apiReflect",
@@ -174,7 +174,7 @@ def main() -> int:
 
     # ------------------------------------------------ MT-01 apiReflect happy
     # Spec: MT-01 — apiReflect happy {scopes:["actions"], actions:null} → {"scopes":["actions"],
-    #       "actions":[...all registered...]}. Count the actions — expected 94 (91 upstream +
+    #       "actions":[...all registered...]}. Count the actions — expected 95 (92 upstream +
     #       canAddNotesWithErrorDetail + syncMedia + syncStatus). Record the count. Assert members:
     #       answerCards, apiReflect, reloadCollection, requestPermission, insertReviews,
     #       findAndReplaceInModels, version, multi. Assert NO gui* members and no getProfiles/loadProfile.
