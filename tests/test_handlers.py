@@ -854,6 +854,17 @@ class TestNoteHandlers:
         assert note.tags == ["kept"]
 
     @pytest.mark.asyncio
+    async def test_handle_update_note_empty_tags_clears(self, anki_wrapper):
+        """updateNote with an empty tag list clears the note's tags."""
+        from anki_connect_server.handlers import dispatch
+
+        note_id = anki_wrapper.add_note(_note())
+        assert note_id is not None
+        anki_wrapper.add_tags([note_id], "old")
+        await dispatch("updateNote", {"note": {"id": note_id, "tags": []}}, anki_wrapper)
+        assert anki_wrapper.get_note_tags(note_id) == []
+
+    @pytest.mark.asyncio
     async def test_handle_update_note_requires_source(self, anki_wrapper):
         """updateNote without fields or tags raises a client-facing error."""
         from anki_connect_server.handlers import dispatch

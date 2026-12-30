@@ -242,7 +242,7 @@ class NoteUpdate(_BaseParams):
     model_config = ConfigDict(extra="forbid")
     id: int
     fields: dict[str, str] = Field(default_factory=dict)
-    tags: list[str] = Field(default_factory=list)
+    tags: list[str] | None = None
 
 
 class UpdateNoteParams(_BaseParams):
