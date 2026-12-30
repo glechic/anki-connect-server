@@ -7,6 +7,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
+- `addNote` for a missing model fails with `model was not found: <name>`
+  instead of returning `null`, matching upstream AnkiConnect. Clients that
+  create the model on this error (e.g. Yanki) can sync into a new collection.
 - `deleteDecks` with `cardsToo` no longer deletes notes from other decks. The
   deck name was used as an unescaped search, where `_` is a wildcard, so
   deleting `A_B` also deleted the notes in `AxB`.

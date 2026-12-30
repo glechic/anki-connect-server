@@ -904,9 +904,7 @@ class AnkiWrapper:
         model_name = note.get("modelName", "")
         if not isinstance(model_name, str):
             return None
-        notetype = self._get_model_by_name(model_name)
-        if not notetype:
-            return None
+        notetype = self._get_model_or_raise(model_name)
         deck_name = note.get("deckName", "Default")
         if not isinstance(deck_name, str):
             deck_name = "Default"
@@ -923,7 +921,14 @@ class AnkiWrapper:
         return int(new_note.id)
 
     def add_notes(self, notes: list[JsonObject]) -> list[int | None]:
-        return [self.add_note(note) for note in notes]
+        note_ids: list[int | None] = []
+        for note in notes:
+            try:
+                note_ids.append(self.add_note(note))
+            except ValueError:
+                # Keep the batch going: a failed note is reported as null.
+                note_ids.append(None)
+        return note_ids
 
     def can_add_note(self, note: JsonObject) -> bool:
         """Check whether a single note can be added (upstream parity)."""
