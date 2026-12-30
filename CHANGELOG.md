@@ -8,8 +8,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 - `updateNoteModel`: change a note's model, fields and tags, keeping the note
-  id and its cards' scheduling, without forcing a full sync. Clients that
-  convert notes between models (e.g. Yanki) need it.
+  id and its cards' scheduling, without forcing a full sync. Fields and
+  templates are matched by position (upstream maps them by name); cards
+  without a template in the target model, or a cloze deletion the new fields
+  no longer produce, are removed, while the note's last card keeps its
+  review history. Clients that convert notes between models (e.g. Yanki)
+  need it.
 
 ### Fixed
 - `addNote` for a missing model fails with `model was not found: <name>`
