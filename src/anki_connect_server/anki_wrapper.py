@@ -686,9 +686,7 @@ class AnkiWrapper:
         return result
 
     def model_styling(self, model_name: str) -> JsonObject:
-        model = self._get_model_by_name(model_name)
-        if not model:
-            return {}
+        model = self._get_model_or_raise(model_name)
         return {"css": cast(str, model.get("css", ""))}
 
     def update_model_templates(self, model: JsonObject) -> None:
