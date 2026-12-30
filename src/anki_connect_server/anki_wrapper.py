@@ -1127,7 +1127,7 @@ class AnkiWrapper:
 
         Mirrors upstream Anki-Connect updateNote: fields are applied first
         and are not rolled back if the tag update fails; a note with
-        neither fields nor tags fails.
+        neither fields nor tags fails. An empty tag list clears the tags.
         """
         note_id = note.get("id")
         if not isinstance(note_id, int):
@@ -1135,12 +1135,12 @@ class AnkiWrapper:
         fields = note.get("fields")
         tags = note.get("tags")
         field_map = fields if isinstance(fields, dict) else {}
-        tag_list = [str(t) for t in tags] if isinstance(tags, list) else []
-        if not field_map and not tag_list:
+        tag_list = [str(t) for t in tags] if isinstance(tags, list) else None
+        if not field_map and tag_list is None:
             raise ValueError("updateNote requires 'fields' and/or 'tags'")
         if field_map:
             self.update_note_fields(note)
-        if tag_list:
+        if tag_list is not None:
             self.update_note_tags(note_id, tag_list)
 
     def add_tags(self, notes: list[int], tags: str) -> None:

@@ -210,11 +210,12 @@ def update_note(
 ) -> bool:
     """Update the fields and/or tags of an existing note.
 
-    fields are patched onto the note; tags replace the existing set. Pass
-    at least one of the two. Get the note ID via find_notes / get_notes_info.
+    fields are patched onto the note; tags replace the existing set (an
+    empty list clears it). Pass at least one of the two. Get the note ID
+    via find_notes / get_notes_info.
     """
     get_anki_wrapper().update_note(
-        cast(JsonObject, {"id": note_id, "fields": fields or {}, "tags": tags or []})
+        cast(JsonObject, {"id": note_id, "fields": fields or {}, "tags": tags})
     )
     return True
 
