@@ -463,7 +463,7 @@ class AnkiWrapper:
             deck_id = self.col.decks.id_for_name(deck)
             if deck_id:
                 if cards_too:
-                    card_ids = self.col.find_cards(f"deck:{deck}")
+                    card_ids = self.col.find_cards(f"did:{deck_id}")
                     if card_ids:
                         note_ids = [NoteId(n) for n in self.cards_to_notes(list(card_ids))]
                         self.col.remove_notes(note_ids)
