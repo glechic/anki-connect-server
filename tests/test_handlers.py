@@ -262,6 +262,16 @@ class TestMiscHandlers:
         assert "ToDelete" not in anki_wrapper.deck_names()
 
     @pytest.mark.asyncio
+    async def test_handle_delete_decks_keeps_other_decks(self, anki_wrapper):
+        """deleteDecks must not treat "_" in a deck name as a wildcard."""
+        for deck in ("A_B", "AxB"):
+            anki_wrapper.create_deck(deck)
+        kept = anki_wrapper.add_note(_note(deck="AxB", front="Kept"))
+        anki_wrapper.add_note(_note(deck="A_B", front="Deleted"))
+        await handle_delete_decks(anki_wrapper, DeleteDecksParams(decks=["A_B"], cardsToo=True))
+        assert anki_wrapper.find_notes("") == [kept]
+
+    @pytest.mark.asyncio
     async def test_handle_deck_name_from_id(self, anki_wrapper):
         """Test deckNameFromId handler."""
         deck_id = int(anki_wrapper.col.decks.id("Default"))

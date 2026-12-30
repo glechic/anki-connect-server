@@ -7,6 +7,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
+- `deleteDecks` with `cardsToo` no longer deletes notes from other decks. The
+  deck name was used as an unescaped search, where `_` is a wildcard, so
+  deleting `A_B` also deleted the notes in `AxB`.
 - `notesInfo` now returns the `cards` field — the ids of the note's cards
   ([] for a cardless note), matching upstream AnkiConnect (issue #21).
   Clients that resolve a note's deck through `cards` (e.g. Yanki) work again.
