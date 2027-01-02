@@ -11,7 +11,7 @@ Headless AnkiConnect-compatible REST API server with AnkiWeb sync support and MC
 
 **Problem:** Traditional AnkiConnect requires the Anki desktop app running, works only on localhost, and can't be deployed to servers.
 
-**Solution:** This headless server provides direct collection access without Anki desktop, supports remote deployment, and includes automatic AnkiWeb sync.
+**Solution:** This headless server provides direct collection access without Anki desktop, supports remote deployment, and includes on-demand AnkiWeb sync.
 
 
 ## ✨ Features
@@ -20,7 +20,7 @@ Headless AnkiConnect-compatible REST API server with AnkiWeb sync support and MC
 - **AI Integration** - MCP server for AI assistant access to your cards
 - **Full AnkiConnect API Compatibility** - Version 6 API with all standard actions
 - **Headless Operation** - No Qt/GUI required, perfect for servers and containers
-- **AnkiWeb Sync** - Automatic synchronization with AnkiWeb (optional)
+- **AnkiWeb Sync** - Manual sync and optional background sync for MCP
 - **MCP Server** - Model Context Protocol integration for AI assistants
 
 ## 📋 Table of Contents
@@ -189,6 +189,39 @@ curl -X POST http://localhost:8765/api \
 Then reference the stored file in a note field with `[sound:sky_us.ogg]`.
 
 #### Sync with AnkiWeb
+
+MCP writes are local. At the end of a lesson, call `sync()` explicitly.
+The MCP default and automatic sync stop before any full transfer. The error
+names the backend requirement and the only direction supported by this server.
+Back up both sides and obtain explicit approval for that direction before proceeding.
+
+| Requirement | Manual MCP call | Effect |
+| --- | --- | --- |
+| FULL_UPLOAD | `sync(full_sync_direction="upload")` | Seed an empty remote collection |
+| FULL_DOWNLOAD | `sync(full_sync_direction="download")` | Replace local data from remote |
+| FULL_SYNC | `sync(full_sync_direction="download")` | Resolve a conflict by replacing local data, unless strict mode blocks it |
+
+Downloads can erase unsynced reviews. Upload approval never authorizes a download.
+Never switch directions automatically.
+`ANKICONNECT_FAIL_ON_FULL_SYNC_CONFLICT=true` blocks conflict downloads even with
+explicit download approval. The direction parameter only gates full transfers.
+
+A normal merge can still resolve edits to the same note. REST retains the
+existing policy below. For a single long-running MCP CLI process, opt in with
+`ANKICONNECT_MCP_AUTO_SYNC=true` after verifying your persistent collection
+path, credentials and backups. This runs a normal-only sync at startup,
+60 seconds after the last successful `add_note` or `answer_card` (when available), and every
+15 minutes as a fallback. Other writes use the periodic fallback.
+All calls share a lock, so a sync can delay requests. A full-sync requirement
+pauses the worker until restart. Check server logs and get_sync_status.auto_sync
+for the last outcome and Unix timestamps. An offline status query can itself fail.
+On shutdown, pending writes remain local until the next sync.
+
+Check `get_sync_status` (0 no changes reported, 1 normal, 2 full).
+Status alone cannot prove delivery. Verify IDs and review history independently
+on a second synced client. After a media error the collection may already
+have synced. Never resubmit ratings to repair a sync problem.
+For isolated testing run `python e2e/check_mcp_sync.py` in the dev environment.
 
 > **Protect unsynced local changes:** Set
 > `ANKICONNECT_FAIL_ON_FULL_SYNC_CONFLICT=true` if unattended clients should

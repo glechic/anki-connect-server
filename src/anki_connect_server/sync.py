@@ -63,3 +63,7 @@ class SyncResult(_StrictModel):
 
 class SyncError(RuntimeError):
     """Raised when a synchronization phase cannot complete safely."""
+
+
+class FullSyncRequiredError(SyncError):
+    """Normal sync cannot proceed without an explicit direction decision."""

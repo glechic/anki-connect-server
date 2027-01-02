@@ -12,7 +12,7 @@ Headless AnkiConnect-compatible REST API server with AnkiWeb sync support and MC
 
 - **No Anki Desktop Required** - Direct collection access, no Qt/GUI needed
 - **Full AnkiConnect API** - Version 6 API compatibility
-- **AnkiWeb Sync** - Automatic synchronization with your AnkiWeb account
+- **AnkiWeb Sync** - On-demand sync or optional MCP background sync via `ANKICONNECT_MCP_AUTO_SYNC=true`
 - **MCP Server** - Model Context Protocol integration for AI assistants
 - **Lightweight** - Python 3.12 + FastAPI on slim base image
 - **Production Ready** - Proper health checks and signal handling

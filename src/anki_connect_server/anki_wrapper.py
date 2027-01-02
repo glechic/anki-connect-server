@@ -12,8 +12,9 @@ import threading
 import time
 import unicodedata
 from collections.abc import Callable
+from enum import Enum, auto
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from anki.collection import Collection, StripHtmlMode
 from anki.cards import CardId
@@ -30,6 +31,7 @@ from anki_connect_server.sync import (
     CollectionSyncOutcome,
     CollectionSyncResult,
     DownloadReason,
+    FullSyncRequiredError,
     MediaSyncResult,
     SyncError,
     SyncResult,
@@ -39,6 +41,10 @@ from anki_connect_server.types import CardTemplateInput, JsonObject, JsonValue
 logger = logging.getLogger(__name__)
 
 type SyncProgressCallback = Callable[[str], None]
+
+
+class _LegacyPolicy(Enum):
+    REST = auto()
 
 
 class AnkiWrapper:
@@ -235,7 +241,7 @@ class AnkiWrapper:
                 status = self.col.media_sync_status()
             except Exception as e:
                 logger.warning(f"media_sync_status poll failed: {type(e).__name__}: {e}")
-                return MediaSyncResult()
+                raise SyncError("Media sync completion could not be verified") from e
             counters = self._media_counters(status)
             if counters != latest and any(counters):
                 checked, added, removed = counters
@@ -263,6 +269,9 @@ class AnkiWrapper:
         endpoint: str | None = None,
         *,
         progress: SyncProgressCallback | None = None,
+        full_sync_direction: Literal["upload", "download"]
+        | _LegacyPolicy
+        | None = _LegacyPolicy.REST,
     ) -> SyncResult:
         if not self._sync_lock.acquire(blocking=False):
             raise SyncError("A synchronization is already in progress")
@@ -290,6 +299,23 @@ class AnkiWrapper:
             # Honor a sync endpoint redirect before any full download.
             if result.new_endpoint:
                 auth.endpoint = result.new_endpoint
+
+            # Only legacy wrapper/REST callers omit this argument. MCP always
+            # supplies a validated direction or None, including background jobs.
+            requirements = {
+                SyncCollectionResponse.FULL_UPLOAD: ("FULL_UPLOAD", "upload"),
+                SyncCollectionResponse.FULL_DOWNLOAD: ("FULL_DOWNLOAD", "download"),
+                SyncCollectionResponse.FULL_SYNC: ("FULL_SYNC", "download"),
+            }
+            requirement = requirements.get(result.required)
+            if requirement is not None and full_sync_direction is not _LegacyPolicy.REST:
+                name, direction = requirement
+                if full_sync_direction != direction:
+                    raise FullSyncRequiredError(
+                        f"{name} requires {direction}. Stopped before full transfer. "
+                        "A download replaces local data including unsynced reviews. "
+                        "Back up both sides and obtain explicit approval for that direction."
+                    )
 
             # sync_collection() returns FULL_SYNC when incompatible changes
             # require a one-way full replacement. In the default mode we
@@ -1920,7 +1946,10 @@ class AnkiWrapper:
         # status are surfaced when the underlying version provides them, and
         # omitted otherwise instead of returning always-empty strings
         # (E2E P3-9).
-        result: JsonObject = {"required": getattr(status, "required", 0)}
+        required = getattr(status, "required", None)
+        if required not in (0, 1, 2):
+            raise SyncError("Unknown sync requirement")
+        result: JsonObject = {"required": required}
         for key in ("server", "status"):
             value = getattr(status, key, None)
             if value:
