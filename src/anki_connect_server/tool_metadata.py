@@ -9,6 +9,9 @@ from mcp.types import ToolAnnotations
 
 SERVER_INSTRUCTIONS = (
     "Use these tools to inspect and modify the user's Anki collection. "
+    "For tutor-selected study use find_cards then get_tutor_card before asking. "
+    "Submit only actual recalls once via answer_card with original reps and review_token. "
+    "Respect rejections and inspect review history after ambiguous writes. "
     "Before adding a note, identify the target deck, note type, and required "
     "fields with get_deck_names, get_model_names, and get_model_field_names. "
     "If no existing note type fits, create one with create_model (fields plus "
