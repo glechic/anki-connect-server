@@ -1,10 +1,14 @@
 import atexit
+import hashlib
+import hmac
+import json
+import secrets
 import signal
 import sys
 import threading
 from collections.abc import Callable
 from functools import wraps
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from fastmcp import FastMCP
 
@@ -15,16 +19,19 @@ from anki_connect_server.tool_metadata import (
     ADDITIVE_WRITE,
     DESTRUCTIVE_IDEMPOTENT_WRITE,
     DESTRUCTIVE_OPEN_WORLD_WRITE,
+    DESTRUCTIVE_WRITE,
     IDEMPOTENT_WRITE,
     READ_ONLY,
     SERVER_INSTRUCTIONS,
 )
-from anki_connect_server.types import JsonObject, NoteInput
+from anki_connect_server.tutor import check_eligible, grade_selected
+from anki_connect_server.types import JsonObject, JsonValue, NoteInput
 
 _anki_wrapper: AnkiWrapper | None = None
 
 
 _review_lock = threading.RLock()
+_queue_key = secrets.token_bytes(32)
 
 
 def _serialized[**P, T](func: Callable[P, T]) -> Callable[P, T]:
@@ -224,7 +231,11 @@ def find_cards(query: str) -> list[int]:
 @_serialized
 def get_cards_info(cards: list[int]) -> list[JsonObject]:
     """Get detailed information about specific cards."""
-    return get_anki_wrapper().cards_info(cards)
+    wrapper = get_anki_wrapper()
+    result = wrapper.cards_info(cards)
+    for card in result:
+        card["review_token"] = _review_token(wrapper, card, int(cast(int, card["cardId"])))
+    return result
 
 
 @mcp.tool(annotations=DESTRUCTIVE_IDEMPOTENT_WRITE)
@@ -452,6 +463,181 @@ def sync_media() -> MediaSyncResult:
 def get_sync_status() -> JsonObject:
     """Get sync status from AnkiWeb."""
     return get_anki_wrapper().sync_status()
+
+
+def _review_token(wrapper: AnkiWrapper, card: JsonObject, card_id: int) -> str:
+    history = wrapper.get_reviews_of_cards([card_id])[card_id]
+    latest = max((int(cast(int, row["id"])) for row in history), default=0)
+    state = [
+        card_id,
+        latest,
+        *(card.get(k) for k in ("reps", "due", "queue", "interval", "deckName", "type")),
+    ]
+    return hashlib.sha256(json.dumps(state).encode()).hexdigest()
+
+
+def _queue_token(state_token: str, deck_id: int) -> str:
+    """Only the native queue head receives a deck-bound scheduled token."""
+    return hmac.digest(_queue_key, f"{deck_id}:{state_token}".encode(), "sha256").hex()
+
+
+@mcp.tool(annotations=READ_ONLY)
+@_serialized
+def get_tutor_card(card_id: int) -> JsonObject:
+    """Fetch a tutor-selected card with original reps and review_token.
+
+    Ineligible cards raise an error. Recheck at submission. Do not retry
+    a rejected answer or submit a contextual exercise as a scheduled review.
+    """
+    from anki.cards import CardId
+
+    wrapper = get_anki_wrapper()
+    check_eligible(wrapper.col, wrapper.col.get_card(CardId(card_id)))
+    return get_cards_info([card_id])[0]
+
+
+@mcp.tool(annotations=DESTRUCTIVE_WRITE)
+@_serialized
+def answer_card(
+    card_id: int, ease: Literal[1, 2, 3, 4], expected_reps: int, review_token: str
+) -> bool:
+    """Record a native Anki review: 1=Again, 2=Hard, 3=Good, 4=Easy.
+
+    For free selection, use get_tutor_card before testing. Anki determines limits.
+    Pass the original reps and review_token from the card. Stale reviews are rejected.
+    Only call after the learner answers. This changes scheduling and review
+    history. Do not retry blindly; sync separately to publish the review.
+    """
+    if ease not in (1, 2, 3, 4):
+        raise ValueError("ease must be between 1 and 4")
+    wrapper = get_anki_wrapper()
+    cards = wrapper.cards_info([card_id])
+    if not cards or cards[0].get("reps") != expected_reps:
+        raise ValueError("Stale review state; refresh card before answering")
+    state = _review_token(wrapper, cards[0], card_id)
+    scheduled = review_token == _queue_token(state, wrapper.col.decks.get_current_id())
+    if not scheduled and state != review_token:
+        raise ValueError("Stale review token; refresh card before answering")
+    from anki.cards import CardId
+    from anki.scheduler.v3 import Scheduler  # pyright: ignore[reportMissingTypeStubs]
+
+    scheduler = wrapper.col.sched
+    if not isinstance(scheduler, Scheduler):
+        raise RuntimeError("Native scheduler unavailable")
+    head = scheduler.get_queued_cards(fetch_limit=1).cards
+    selected = wrapper.col.get_card(CardId(card_id))
+    at_head = bool(head) and head[0].card.id == card_id
+    # Anki applies the active deck's own parent-limit policy for scheduled
+    # study. A free selection never inherits that policy by reaching the head.
+    if scheduled:
+        if not at_head:
+            raise ValueError("Stale review queue; fetch the next card again")
+    else:
+        check_eligible(wrapper.col, selected)
+    if at_head:
+        saved = wrapper.answer_cards([{"cardId": card_id, "ease": ease}])[0]
+    else:
+        grade_selected(wrapper.col, selected, ease)
+        saved = True
+    return saved
+
+
+@mcp.tool(annotations=READ_ONLY)
+@_serialized
+def get_reviews_of_cards(cards: list[int]) -> dict[int, list[JsonObject]]:
+    """Get native review history keyed by card ID."""
+    return get_anki_wrapper().get_reviews_of_cards(cards)
+
+
+@mcp.tool(annotations=READ_ONLY)
+@_serialized
+def get_deck_stats(decks: list[str]) -> dict[int, JsonObject]:
+    """Get native deck due counts for existing decks."""
+    wrapper = get_anki_wrapper()
+    existing = set(wrapper.deck_names())
+    if any(deck not in existing for deck in decks):
+        raise ValueError("Unknown deck name")
+    return wrapper.get_deck_stats(decks)
+
+
+@mcp.tool(annotations=READ_ONLY)
+@_serialized
+def get_num_cards_reviewed_today() -> int:
+    """Count reviews made during the current Anki review day."""
+    return get_anki_wrapper().get_num_cards_reviewed_today()
+
+
+@mcp.tool(annotations=READ_ONLY)
+@_serialized
+def get_num_cards_reviewed_by_day() -> list[JsonValue]:
+    """Get collection review counts grouped by day."""
+    return get_anki_wrapper().get_num_cards_reviewed_by_day()
+
+
+@mcp.tool(annotations=IDEMPOTENT_WRITE)
+@_serialized
+def get_review_queue(deck_id: int, limit: int = 1) -> JsonObject:
+    """Select an existing deck and fetch its native scheduler queue.
+
+    Respects Anki daily limits and ordering. Changes the active deck for
+    the shared collection. Fetch again after each answer.
+    """
+    if not 1 <= limit <= 100:
+        raise ValueError("limit must be between 1 and 100")
+    wrapper = get_anki_wrapper()
+    if deck_id not in wrapper.deck_names_and_ids().values():
+        raise ValueError("Unknown deck ID")
+    from anki.decks import DeckId
+
+    wrapper.col.decks.select(DeckId(deck_id))
+    from anki.scheduler.v3 import Scheduler  # pyright: ignore[reportMissingTypeStubs]
+
+    scheduler = wrapper.col.sched
+    if not isinstance(scheduler, Scheduler):
+        raise RuntimeError("Native scheduler unavailable")
+    queue = scheduler.get_queued_cards(fetch_limit=limit)
+    cards = get_cards_info([entry.card.id for entry in queue.cards])
+    if cards:
+        cards[0]["review_token"] = _queue_token(cast(str, cards[0]["review_token"]), deck_id)
+    return cast(
+        JsonObject,
+        {
+            "cards": cards,
+            "new_count": queue.new_count,
+            "learning_count": queue.learning_count,
+            "review_count": queue.review_count,
+        },
+    )
+
+
+@mcp.tool(annotations=IDEMPOTENT_WRITE)
+@_serialized
+def get_next_card(deck_id: int) -> JsonObject | None:
+    """Select a deck and return its next native scheduled card, if any."""
+    result = get_review_queue(deck_id, 1)
+    cards = cast(list[JsonObject], result["cards"])
+    return cards[0] if cards else None
+
+
+@mcp.tool(annotations=READ_ONLY)
+@_serialized
+def get_next_intervals(card_id: int) -> dict[str, str]:
+    """Get native interval labels for each answer rating."""
+    from anki.cards import CardId
+
+    wrapper = get_anki_wrapper()
+    card = wrapper.col.get_card(CardId(card_id))
+    from anki.scheduler.v3 import Scheduler  # pyright: ignore[reportMissingTypeStubs]
+
+    scheduler = wrapper.col.sched
+    if not isinstance(scheduler, Scheduler):
+        raise RuntimeError("Native scheduler unavailable")
+    return {
+        "again": scheduler.nextIvlStr(card, 1),
+        "hard": scheduler.nextIvlStr(card, 2),
+        "good": scheduler.nextIvlStr(card, 3),
+        "easy": scheduler.nextIvlStr(card, 4),
+    }
 
 
 mcp_app = mcp.http_app()
