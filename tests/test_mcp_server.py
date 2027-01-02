@@ -36,6 +36,64 @@ def patch_api_wrapper(api_wrapper):
     mcp_server.set_wrapper_for_test(original)
 
 
+def test_auto_sync_after_writes(api_wrapper, monkeypatch):
+    from threading import Event
+    from unittest.mock import Mock
+
+    from anki_connect_server import mcp_server as m
+    from anki_connect_server.auto_sync import AutoSync
+    from anki_connect_server.sync import SyncResult
+
+    called = Event()
+
+    def transfer() -> SyncResult:
+        called.set()
+        return SyncResult.model_validate(
+            {"collection": {"outcome": "merged", "local_data_replaced": False}, "media": {}}
+        )
+
+    worker = AutoSync(m._review_lock, transfer, quiet=0.01)  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(m, "_auto", worker)
+    monkeypatch.setattr(api_wrapper, "sync_status", Mock(return_value={"required": 0}))
+    worker.worker.start()
+    try:
+        assert called.wait(2)
+        assert worker.pending is None
+        called.clear()
+        assert m.add_note("Default", "Basic", {"Front": "sync", "Back": "test"})
+        assert called.wait(2)
+        # Exercise the optional review integration when both toolsets are present.
+        answer = getattr(m, "answer_card", None)
+        if answer is not None:
+            called.clear()
+            cid = m.find_cards("Front:sync")[0]
+            token = m.get_cards_info([cid])[0]["review_token"]
+            assert answer(cid, 3, 0, token)
+            assert called.wait(2)
+            assert len(api_wrapper.get_reviews_of_cards([cid])[cid]) == 1
+        assert cast(JsonObject, m.get_sync_status()["auto_sync"])["outcome"] == "merged"
+    finally:
+        worker.stop()
+    assert not worker.worker.is_alive()
+
+
+def test_auto_sync_error_retry_and_conflict():
+    import threading
+    from unittest.mock import Mock
+
+    from anki_connect_server.auto_sync import AutoSync
+    from anki_connect_server.sync import FullSyncRequiredError
+
+    transfer = Mock(side_effect=[RuntimeError("offline"), FullSyncRequiredError("stop")])
+    worker = AutoSync(threading.RLock(), transfer, interval=0.02)
+    worker.worker.start()
+    worker.worker.join(2)
+    assert not worker.worker.is_alive()
+    assert transfer.call_count == 2
+    assert worker.status["outcome"] == "full_sync_required"
+    assert "success_unix" not in worker.status
+
+
 class TestMCPWrapper:
     """Test MCP wrapper functions using AnkiWrapper directly."""
 

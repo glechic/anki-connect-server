@@ -590,3 +590,81 @@ class TestSyncResultStructure:
         assert dumped["collection"]["outcome"] == "downloaded"
         assert dumped["collection"]["download_reason"] == "conflict"
         assert dumped["server_message"] == "redirected"
+
+
+@pytest.mark.parametrize(
+    ("name", "direction"),
+    [("FULL_SYNC", "download"), ("FULL_DOWNLOAD", "download"), ("FULL_UPLOAD", "upload")],
+)
+@pytest.mark.parametrize("approval", [None, "upload", "download"])
+def test_mcp_direction_matrix(patched_config, name, direction, approval):
+    from anki_connect_server import mcp_server
+
+    col, auth, _ = _make_mock_col(getattr(SyncCollectionResponse, name))
+    with (
+        _make_wrapper(col) as wrapper,
+        patch.object(mcp_server, "get_anki_wrapper", return_value=wrapper),
+    ):
+        if approval == direction:
+            result = mcp_server.sync(full_sync_direction=approval)
+            assert result.collection.local_data_replaced == (direction == "download")
+            col.full_upload_or_download.assert_called_once_with(
+                auth=auth, server_usn=0, upload=direction == "upload"
+            )
+        else:
+            with pytest.raises(SyncError, match=f"{name} requires {direction}"):
+                mcp_server.sync(full_sync_direction=approval)
+            col.close_for_full_sync.assert_not_called()
+            col.full_upload_or_download.assert_not_called()
+
+
+@pytest.mark.parametrize("invalid", [True, False, "rest_policy", "both"])
+def test_no_blanket_mcp_approval(invalid):
+    from anki_connect_server import mcp_server
+
+    with patch.object(mcp_server, "get_anki_wrapper") as get_wrapper:
+        with pytest.raises(ValueError, match="explicit"):
+            mcp_server.sync(invalid)
+        get_wrapper.assert_not_called()
+
+
+def test_strict_conflict_overrides_download(patched_config, monkeypatch):
+    from anki_connect_server import mcp_server
+
+    monkeypatch.setattr(patched_config, "FAIL_ON_FULL_SYNC_CONFLICT", True)
+    col, _, _ = _make_mock_col(SyncCollectionResponse.FULL_SYNC)
+    with (
+        _make_wrapper(col) as wrapper,
+        patch.object(mcp_server, "get_anki_wrapper", return_value=wrapper),
+    ):
+        with pytest.raises(SyncError, match="FAIL_ON_FULL_SYNC_CONFLICT"):
+            mcp_server.sync(full_sync_direction="download")
+    col.close_for_full_sync.assert_not_called()
+    col.full_upload_or_download.assert_not_called()
+
+
+def test_media_poll_failure_is_not_completion(patched_config):
+    col, _, _ = _make_mock_col(SyncCollectionResponse.NO_CHANGES)
+    col.media_sync_status.side_effect = RuntimeError("offline")
+    with _make_wrapper(col) as wrapper:
+        with pytest.raises(SyncError, match="media remains incomplete"):
+            wrapper.sync_to_ankiweb()
+
+
+def test_missing_status_is_not_no_changes(patched_config):
+    col, _, _ = _make_mock_col(SyncCollectionResponse.NO_CHANGES)
+    col.sync_status.return_value = object()
+    with _make_wrapper(col) as wrapper:
+        with pytest.raises(SyncError, match="Unknown sync requirement"):
+            wrapper.sync_status()
+
+
+@pytest.mark.timeout(60)
+def test_loopback_sync_preserves_pending_review():
+    """Run the isolated two-client regression in both CI Python jobs."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[1] / "e2e" / "check_mcp_sync.py"
+    subprocess.run([sys.executable, str(script)], check=True, timeout=50)  # noqa: S603

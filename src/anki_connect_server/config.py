@@ -33,6 +33,7 @@ class Config(BaseSettings):
     ANKIWEB_USER: str | None = None
     ANKIWEB_PASS: str | None = None
 
+    MCP_AUTO_SYNC: bool = False
     ANKIWEB_URL: str | None = None
 
     # Opt-in fail-closed policy: never replace a local collection as a result
